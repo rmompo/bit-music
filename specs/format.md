@@ -268,8 +268,8 @@ samples/...         the audio files it references
   anywhere in the zip. Samples are resolved inside the archive, and the
   whole package is held in memory.
 
-Today only `bm-gui` opens and writes packages; the `bm` command-line
-player reads `.bm1` files only.
+Both `bm` and `bm-gui` open packages; only `bm-gui` writes them
+(*File > Export > Package*).
 
 ## Playback semantics
 

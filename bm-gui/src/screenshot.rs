@@ -4,7 +4,8 @@
 //!   of the window as a binary PPM and quit. Lets the UI be checked (or
 //!   documented) without a person looking at the screen.
 //! - `BM_GUI_SELECT=sample:<id>` / `pattern:<id>`: start with that element
-//!   selected, so the properties panel has something to show.
+//!   selected, so the properties panel has something to show. Its uuid is
+//!   accepted too (see [`by_uuid`]).
 //! - `BM_GUI_PLAY_AT=<seconds>`: start playing from that position as soon
 //!   as the composition is open (if there is an audio device).
 
@@ -72,6 +73,23 @@ fn write_ppm(path: &std::path::Path, image: &egui::ColorImage) -> std::io::Resul
         out.write_all(&[pixel.r(), pixel.g(), pixel.b()])?;
     }
     out.flush()
+}
+
+/// The view works with uuids, while a person writes a variable with the id:
+/// turns the sample or pattern named by `selection` (by either) into its uuid.
+/// A name that matches nothing is left as it is, and selects nothing.
+pub fn by_uuid(selection: Selection, composition: &bm_format::Composition) -> Selection {
+    match selection {
+        Selection::None => Selection::None,
+        Selection::Sample(name) => {
+            let found = composition.samples.iter().find(|s| s.uuid == name || s.id == name);
+            Selection::Sample(found.map_or(name, |s| s.uuid.clone()))
+        }
+        Selection::Pattern(name) => {
+            let found = composition.patterns.iter().find(|p| p.uuid == name || p.id == name);
+            Selection::Pattern(found.map_or(name, |p| p.uuid.clone()))
+        }
+    }
 }
 
 /// Selection requested through `BM_GUI_SELECT`, with the list tab it lives in.
@@ -163,5 +181,19 @@ mod tests {
         assert_eq!(parse_selection("tab:nope"), None);
         assert_eq!(parse_selection("nonsense"), None);
         assert_eq!(parse_selection("track:a"), None);
+    }
+
+    #[test]
+    fn a_sample_or_pattern_can_be_named_by_id_or_uuid() {
+        let demo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../demos/songs/song1.bm1");
+        let c = bm_project::load(&demo).unwrap().composition;
+        let kick = c.samples.iter().find(|s| s.id == "kick").unwrap().uuid.clone();
+        let sax = c.patterns.iter().find(|p| p.id == "saxA").unwrap().uuid.clone();
+
+        assert_eq!(by_uuid(Selection::Sample("kick".into()), &c), Selection::Sample(kick.clone()));
+        assert_eq!(by_uuid(Selection::Sample(kick.clone()), &c), Selection::Sample(kick));
+        assert_eq!(by_uuid(Selection::Pattern("saxA".into()), &c), Selection::Pattern(sax));
+        assert_eq!(by_uuid(Selection::Sample("nope".into()), &c), Selection::Sample("nope".into()));
+        assert_eq!(by_uuid(Selection::None, &c), Selection::None);
     }
 }

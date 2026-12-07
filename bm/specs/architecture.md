@@ -38,7 +38,7 @@ placeholder `bm magik`.
   and by every subcommand except `magik`, which deliberately accepts arbitrary
   trailing arguments because its switches are not defined yet.
 - **`check-integrity` vs `check-samples`**: the first validates the structure
-  and the uuid references (through `bm_project::load`, which parses and
+  and the uuid references (through `bm_project::load_path`, which parses and
   validates with `bm-format`) without touching the audio files; the second
   additionally checks that each sample file exists and is a well-formed
   `.wav`, reading only its header (`bm_project::check_samples`); `check` runs
@@ -109,5 +109,6 @@ command line:
   full mix, keeps it from clipping. Heavy overlap therefore lowers the overall
   volume instead of being handled with something more elaborate such as
   compression.
-- **No `.bmz` packages**: every subcommand reads a `.bm1` only
-  (`bm_project::load`, not `load_path`). `bm-gui` is what opens packages.
+- **No package writing**: `.bmz` packages are read by every subcommand that
+  takes a composition (`bm_project::load_path`), but only `bm-gui` writes
+  them.

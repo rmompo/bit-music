@@ -158,14 +158,16 @@ impl PlayerApp {
                     view.volume = volume;
                 }
                 if let Some((selection, tab)) = screenshot::initial_selection() {
-                    view.select(selection);
+                    view.select(screenshot::by_uuid(selection, &loaded.project.composition));
                     view.tab = tab;
                 }
                 let transport = Transport::new(&loaded);
                 if let Some(issue) = transport.error() {
                     self.errors.push(tf("transport.no_audio", &[("reason", &issue.text())]));
                 }
-                match screenshot::initial_preview() {
+                let preview = screenshot::initial_preview()
+                    .map(|s| screenshot::by_uuid(s, &loaded.project.composition));
+                match preview {
                     Some(view::Selection::Sample(id)) => transport.preview_sample(&id),
                     Some(view::Selection::Pattern(id)) => transport.preview_pattern(&id),
                     _ => {}
@@ -1124,10 +1126,8 @@ mod tests {
     #[test]
     fn dialogs_start_in_the_configured_folder_only_if_it_exists() {
         let mut config = Config::default().with_defaults();
-        // The default is a Windows path of the author's machine: absent here.
-        if !Path::new(&config.files_path().unwrap()).is_dir() {
-            assert_eq!(dialog_dir(&config), None);
-        }
+        // Unset by default: the system chooses.
+        assert_eq!(dialog_dir(&config), None);
         config.set(crate::config::PATH, serde_json::Value::from(std::env::temp_dir().to_string_lossy().to_string()));
         assert_eq!(dialog_dir(&config), Some(std::env::temp_dir()));
         config.set(crate::config::PATH, serde_json::Value::from("  "));

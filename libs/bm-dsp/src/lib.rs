@@ -96,6 +96,28 @@ pub fn upmix(input: &[f32], from_channels: usize, to_channels: usize) -> Vec<f32
         .collect()
 }
 
+/// Narrows `input` (interleaved, `from_channels` channels) to `to_channels`
+/// by folding: channel `c` goes into output channel `c % to_channels`, and the
+/// ones that share an output are averaged, so nothing is left out. A no-op if
+/// `to_channels` isn't narrower.
+pub fn fold_channels(input: &[f32], from_channels: usize, to_channels: usize) -> Vec<f32> {
+    let from_channels = from_channels.max(1);
+    let to_channels = to_channels.max(1);
+    if from_channels <= to_channels {
+        return input.to_vec();
+    }
+    input
+        .chunks(from_channels)
+        .flat_map(|frame| {
+            (0..to_channels).map(move |out| {
+                let sources = frame.iter().skip(out).step_by(to_channels);
+                let count = sources.clone().count().max(1);
+                sources.sum::<f32>() / count as f32
+            })
+        })
+        .collect()
+}
+
 /// Resamples `input` according to `ratio` (linear interpolation):
 /// - `ratio > 1.0` -> faster, higher-pitched playback, shorter buffer.
 /// - `ratio < 1.0` -> slower, lower-pitched playback, longer buffer.
@@ -360,5 +382,20 @@ mod tests {
     fn audio_buffer_duration_in_seconds() {
         assert!((AudioBuffer::new(vec![0.0; 22050], 44100).duration_seconds() - 0.5).abs() < 1e-9);
         assert_eq!(AudioBuffer::new(vec![0.0; 10], 0).duration_seconds(), 0.0);
+    }
+
+    #[test]
+    fn fold_channels_averages_the_channels_that_share_an_output() {
+        // Two frames of 3 channels into 2: channel 2 folds onto channel 0.
+        let folded = fold_channels(&[0.2, 0.5, 0.4, -0.2, -0.5, -0.4], 3, 2);
+        let expected = [0.3, 0.5, -0.3, -0.5];
+        assert_eq!(folded.len(), expected.len());
+        assert!(folded.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-6), "{folded:?}");
+    }
+
+    #[test]
+    fn fold_channels_leaves_a_narrow_enough_buffer_alone() {
+        assert_eq!(fold_channels(&[0.1, 0.2], 2, 2), vec![0.1, 0.2]);
+        assert_eq!(fold_channels(&[0.1, 0.2], 1, 8), vec![0.1, 0.2]);
     }
 }

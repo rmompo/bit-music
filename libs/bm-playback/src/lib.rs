@@ -62,6 +62,13 @@ fn device_channel_value(mix_frame: &[f32], device_channels: usize, device_ch: us
     }
 }
 
+/// `data` (interleaved, `from` channels) at exactly `to` channels, as the mix
+/// needs it: folded down when wider, repeated up when narrower.
+fn fit_channels(data: &[f32], from: usize, to: usize) -> Vec<f32> {
+    let folded = dsp::fold_channels(data, from, to);
+    dsp::upmix(&folded, from.min(to), to)
+}
+
 /// Length of the window shown by the scope methods, in seconds (half of it
 /// on each side of the current position).
 const SCOPE_SECONDS: f64 = 0.12;
@@ -348,20 +355,21 @@ impl Engine {
         let tracks: Vec<&AudioBuffer> = tracks.into_iter().collect();
         let previews: Vec<&AudioBuffer> = previews.into_iter().collect();
         // The widest channel count among everything that can sound (a
-        // track or a preview) — every buffer below is upmixed to this, so
-        // Core can index them all the same way. `1` (nothing but mono
-        // buffers) reproduces today's behavior exactly.
+        // track or a preview), up to `MAX_MIX_CHANNELS` — every buffer below
+        // is brought to this, so Core can index them all the same way. `1`
+        // (nothing but mono buffers) reproduces today's behavior exactly.
         let mix_channels = tracks
             .iter()
             .chain(&previews)
             .map(|t| t.channels() as usize)
             .max()
-            .unwrap_or(1);
+            .unwrap_or(1)
+            .min(MAX_MIX_CHANNELS);
 
         // Brings `t` to the device sample rate (no pitch change: same
         // resampling math, ratio = source rate / device rate — done per
         // channel, at `t`'s own channel count, so channels are never
-        // blended together), then up to `mix_channels` channels.
+        // blended together), then to `mix_channels` channels.
         let to_device = |t: &AudioBuffer| -> Vec<f32> {
             let resampled = if t.sample_rate == device_sample_rate {
                 t.data.clone()
@@ -372,7 +380,7 @@ impl Engine {
                     t.channels() as usize,
                 )
             };
-            dsp::upmix(&resampled, t.channels() as usize, mix_channels)
+            fit_channels(&resampled, t.channels() as usize, mix_channels)
         };
         let device_tracks: Vec<(Vec<f32>, usize)> =
             tracks.iter().map(|t| (to_device(t), t.channels() as usize)).collect();
@@ -813,5 +821,16 @@ mod tests {
 
         assert_eq!(c.preview_scope_multi(0, 0, 4, 4).len(), 1);
         assert_eq!(c.preview_scope_multi(1, 0, 4, 4).len(), 2);
+    }
+
+    #[test]
+    fn every_buffer_ends_up_at_the_mix_width() {
+        // One frame each: wider than the mix, narrower, and already there.
+        let wide: Vec<f32> = (0..10).map(|c| c as f32).collect();
+        let fitted = fit_channels(&wide, 10, MAX_MIX_CHANNELS);
+        // Channels 8 and 9 fold onto 0 and 1.
+        assert_eq!(fitted, vec![4.0, 5.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
+        assert_eq!(fit_channels(&[0.5], 1, 2), vec![0.5, 0.5]);
+        assert_eq!(fit_channels(&[0.1, 0.2], 2, 2), vec![0.1, 0.2]);
     }
 }

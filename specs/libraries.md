@@ -110,21 +110,20 @@ what changed and why.
 ## Versioning
 
 Each library carries its own version in its `Cargo.toml` (not inherited from
-the workspace), bumped when its public API changes: `bm-playback` is at
-0.5.0 (master volume, previews, asking whether one is sounding, the scope
-windows for oscilloscopes, and per-channel mixing and scopes), `bm-render`
-at 0.3.0 (`render_pattern`, `render_tracks_multi`/`render_pattern_multi` and
-`TrackBuffer::native_channels`), `bm-dsp` and `bm-wav` at 0.2.0 (their
-`_multi` multi-channel siblings), `bm-session` at 0.2.0 (`Session::channels`),
-`bm-project` at 0.2.0 (declared sample files), and `bm-format` and
-`bm-timeline` at 0.1.0. The GUI's *Help > Libraries* window shows them.
+the workspace), bumped when its public API changes:
 
-**Pending:** the uuid migration changed public APIs that these numbers do not
-reflect yet: `bm-format` (the `uuid` and `color` fields, the `migrate`
-module, `CURRENT_FORMAT_VERSION`, validation errors), `bm-timeline` (`Clip::pattern_uuid`,
-`ResolvedStep::sample_uuid`), `bm-project` (`save`, `save_as`,
-`SampleReport::sample_uuid`), `bm-render` (sample maps keyed by uuid) and
-`bm-session` (the same, and `Session::master_frames`).
+| Crate | Version | Latest API change |
+|---|---|---|
+| `bm-playback` | 0.5.0 | master volume, previews, scope windows, per-channel mixing and scopes |
+| `bm-render` | 0.4.0 | sample maps keyed by uuid |
+| `bm-dsp` | 0.3.0 | `fold_channels` |
+| `bm-project` | 0.3.0 | `save`, `save_as`, `SampleReport::sample_uuid` |
+| `bm-session` | 0.3.0 | sample map keyed by uuid, `master_frames`, `open` reads `.bmz` too |
+| `bm-format` | 0.2.0 | `uuid` and `color` fields, `migrate`, `CURRENT_FORMAT_VERSION`, validation errors |
+| `bm-timeline` | 0.2.0 | `Clip::pattern_uuid`, `ResolvedStep::sample_uuid` |
+| `bm-wav` | 0.2.0 | the `_multi` multi-channel functions |
+
+The GUI's *Help > Libraries* window shows them.
 
 ## Licensing
 

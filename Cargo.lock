@@ -592,11 +592,11 @@ dependencies = [
 
 [[package]]
 name = "bm-dsp"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "bm-format"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -635,7 +635,7 @@ dependencies = [
 
 [[package]]
 name = "bm-project"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bm-format",
  "bm-wav",
@@ -646,7 +646,7 @@ dependencies = [
 
 [[package]]
 name = "bm-render"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bm-dsp",
  "bm-format",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "bm-session"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bm-dsp",
  "bm-project",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "bm-timeline"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bm-format",
 ]

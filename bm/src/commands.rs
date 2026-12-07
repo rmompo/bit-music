@@ -15,11 +15,11 @@ use bm_session::Session;
 
 use crate::keyboard;
 
-/// Loads and validates the structure of a `.bm1` composition (JSON schema,
-/// note formats, id references, etc). Does not touch the referenced sample
+/// Loads and validates the structure of a composition, a `.bm1` or a `.bmz`
+/// package (JSON schema, note formats, uuid references, etc). Does not touch the referenced sample
 /// files on disk — see `check_samples` for that.
 pub fn check_integrity(file: &Path) -> bool {
-    match bm_project::load(file) {
+    match bm_project::load_path(file) {
         Ok(project) => {
             let c = &project.composition;
             println!(
@@ -39,11 +39,11 @@ pub fn check_integrity(file: &Path) -> bool {
     }
 }
 
-/// Loads a `.bm1` composition and checks that every referenced sample file
+/// Loads a composition and checks that every referenced sample file
 /// is present and a well-formed `.wav` (paths are already resolved by the
 /// loader relative to the composition file).
 pub fn check_samples(file: &Path) -> bool {
-    let project = match bm_project::load(file) {
+    let project = match bm_project::load_path(file) {
         Ok(p) => p,
         Err(err) => {
             eprintln!("FAIL: could not load composition: {err}");

@@ -64,10 +64,10 @@ impl Session {
     }
 }
 
-/// Opens a `.bm1` from disk, resolves its arrangement, decodes every sample
-/// and renders every track.
+/// Opens a `.bm1` or a `.bmz` package from disk, resolves its arrangement,
+/// decodes every sample and renders every track.
 pub fn open(path: &Path) -> Result<Session, SessionError> {
-    open_project(bm_project::load(path)?)
+    open_project(bm_project::load_path(path)?)
 }
 
 /// The same pipeline as [`open`], but starting from a [`Project`] already
@@ -187,6 +187,18 @@ mod tests {
         let session = open_project(packaged).expect("the package should open like the original");
         assert_eq!(session.samples.len(), 5);
         assert_eq!(session.project.composition.metadata.title, "Demo");
+    }
+
+    #[test]
+    fn open_reads_a_package_by_its_path() {
+        let project = bm_project::load(&demo()).unwrap();
+        let out = std::env::temp_dir().join(format!("bm-session-open-{}.bmz", std::process::id()));
+        bm_project::write_package(&project, &out).unwrap();
+
+        let session = open(&out);
+        std::fs::remove_file(&out).ok();
+
+        assert_eq!(session.expect("a package should open").samples.len(), 5);
     }
 
     #[test]

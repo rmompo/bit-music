@@ -556,10 +556,9 @@ mod tests {
         let config = defaults();
         assert_eq!(config.language(), crate::i18n::Lang::English);
         assert_eq!(config.max_last_opened(), 10);
-        assert_eq!(
-            config.files_path().as_deref(),
-            Some("C:\\LocalFiles\\proyectos\\personal\\bit-music\\demos\\songs\\")
-        );
+        // No folder until the user sets one; the entry is there to be edited.
+        assert_eq!(config.text(PATH).as_deref(), Some(""));
+        assert_eq!(config.files_path(), None);
         // Only 5, 10, 15 or 20 are accepted for the history size; only the
         // two languages for `lang`.
         let mut c = defaults();

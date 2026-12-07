@@ -5,7 +5,7 @@
   "commands": [
     {
       "name": "play",
-      "usage": "play <file.bm1> [--non-stop]",
+      "usage": "play <file.bm1|file.bmz> [--non-stop]",
       "description": "Load, mix, and play a composition.",
       "flags": [
         {
@@ -16,25 +16,25 @@
     },
     {
       "name": "check-integrity",
-      "usage": "check-integrity <file.bm1>",
-      "description": "Validate the structure of a composition file (JSON schema, note formats, id references). Does not touch the referenced .wav files.",
+      "usage": "check-integrity <file.bm1|file.bmz>",
+      "description": "Validate the structure of a composition file (JSON schema, note formats, uuid references). Does not touch the referenced .wav files.",
       "flags": []
     },
     {
       "name": "check-samples",
-      "usage": "check-samples <file.bm1>",
+      "usage": "check-samples <file.bm1|file.bmz>",
       "description": "Check that every sample file referenced by the composition is present on disk and a well-formed .wav.",
       "flags": []
     },
     {
       "name": "check",
-      "usage": "check <file.bm1>",
+      "usage": "check <file.bm1|file.bmz>",
       "description": "Run both check-integrity and check-samples.",
       "flags": []
     },
     {
       "name": "export",
-      "usage": "export <file.bm1> --wav",
+      "usage": "export <file.bm1|file.bmz> --wav",
       "description": "Load, mix, and export a composition to an audio file with the same base name as the input, in the same directory (e.g. song1.bm1 -> song1.wav).",
       "flags": [
         {

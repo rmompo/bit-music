@@ -29,7 +29,7 @@ struct Cli {
 enum Command {
     /// Play a composition
     Play {
-        /// Path to the .bm1 file
+        /// Path to the .bm1 file or .bmz package
         file: PathBuf,
         /// Loop playback continuously until interrupted with Ctrl+C or Escape
         #[arg(long = "non-stop")]
@@ -37,23 +37,23 @@ enum Command {
     },
     /// Check the structural integrity of a composition file
     CheckIntegrity {
-        /// Path to the .bm1 file
+        /// Path to the .bm1 file or .bmz package
         file: PathBuf,
     },
     /// Check that every referenced sample file is available
     CheckSamples {
-        /// Path to the .bm1 file
+        /// Path to the .bm1 file or .bmz package
         file: PathBuf,
     },
     /// Run both check-integrity and check-samples
     Check {
-        /// Path to the .bm1 file
+        /// Path to the .bm1 file or .bmz package
         file: PathBuf,
     },
     /// Export a composition to an audio file (same base name as the input,
     /// in the same directory)
     Export {
-        /// Path to the .bm1 file
+        /// Path to the .bm1 file or .bmz package
         file: PathBuf,
         /// Export to .wav (currently the only supported format)
         #[arg(long)]
@@ -67,7 +67,7 @@ enum Command {
     /// the result to a new file rather than modifying the original —
     /// switches are not defined yet
     Magik {
-        /// Path to the .bm1 file
+        /// Path to the .bm1 file or .bmz package
         file: PathBuf,
         /// Reserved for future switches (not implemented yet)
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]

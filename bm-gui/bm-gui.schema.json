@@ -24,7 +24,7 @@
       "settingDescription": "Folder where the open and export file dialogs start.",
       "dataType": "string",
       "controlType": "input",
-      "values": { "defaultValue": "C:\\LocalFiles\\proyectos\\personal\\bit-music\\demos\\songs\\" }
+      "values": { "defaultValue": "" }
     },
     "theme": {
       "settingType": "USER",

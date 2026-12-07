@@ -22,7 +22,8 @@ Build with the scripts in [`scripts/`](scripts/) (for example
 Command-line player, built as the `bm` executable. `bm play song.bm1` plays a
 composition (`--non-stop` loops it), `bm export song.bm1 --wav` renders it to a
 `.wav`, and `bm check-integrity`, `check-samples` and `check` validate it.
-`bm version` and `bm help` describe the tool. Written in Rust, compiles to a
+Each of them also takes a `.bmz` package (a composition
+bundled with its samples). `bm version` and `bm help` describe the tool. Written in Rust, compiles to a
 native executable (Windows and Linux). See [`bm/specs/`](bm/specs/) for
 implementation details.
 
