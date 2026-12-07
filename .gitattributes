@@ -1,2 +1,5 @@
+# Force LF line endings for all text files, regardless of OS or core.autocrlf
+* text=auto eol=lf
+
 # Auto detect text files and perform LF normalization
 * text=auto
