@@ -237,16 +237,20 @@ impl PlayerApp {
     /// menu bar) would have enabled it — in particular, a composition
     /// opened from a `.bmz` cannot be saved this way (its samples live only
     /// inside the archive, not as loose files); use Export > Package for
-    /// that instead.
-    fn save(&mut self) {
-        let State::Ready(ready) = &mut self.state else { return };
+    /// that instead. Returns whether the composition was written.
+    fn save(&mut self) -> bool {
+        let State::Ready(ready) = &mut self.state else { return false };
         if !matches!(ready.loaded.project.source, bm_project::SampleSource::Disk) {
-            return;
+            return false;
         }
         match bm_project::save(&ready.loaded.project) {
-            Ok(()) => ready.view.dirty = false,
+            Ok(()) => {
+                ready.view.dirty = false;
+                true
+            }
             Err(err) => {
                 self.errors.push(tf("file.save_failed", &[("error", &err.to_string())]));
+                false
             }
         }
     }
@@ -270,7 +274,7 @@ impl PlayerApp {
         let Some(path) = dialog.save_file() else { return };
 
         let State::Ready(ready) = &mut self.state else { return };
-        match save_as_to(&mut ready.loaded.project, path.clone()) {
+        match bm_project::save_as(&mut ready.loaded.project, path.clone()) {
             Ok(()) => {
                 ready.view.dirty = false;
                 self.remember(&path);
@@ -477,6 +481,18 @@ impl PlayerApp {
         }
     }
 
+    /// What the answer to [`Dialog::ConfirmDiscard`] does. Save writes the
+    /// composition *before* the deferred action, which only runs if that
+    /// worked: otherwise the composition stays open, still unsaved, and the
+    /// reason is in the error log. Discard just runs the action.
+    fn resolve_discard(&mut self, ctx: &egui::Context, choice: dialogs::DiscardChoice) {
+        let Some(action) = self.pending_action.take() else { return };
+        if choice == dialogs::DiscardChoice::Save && !self.save() {
+            return;
+        }
+        self.run_action(ctx, action);
+    }
+
     fn run_action(&mut self, ctx: &egui::Context, action: PendingAction) {
         match action {
             PendingAction::New => self.new_file(ctx),
@@ -518,6 +534,12 @@ fn dropped_path(ctx: &egui::Context) -> Option<PathBuf> {
     ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()))
 }
 
+/// Space asks for play/pause, unless a text field has the focus: there it is
+/// just a character being typed.
+fn play_pause_requested(ctx: &egui::Context) -> bool {
+    !ctx.text_edit_focused() && ctx.input(|i| i.key_pressed(egui::Key::Space))
+}
+
 /// The folder file dialogs start in: the `path` setting, when it names a
 /// folder that exists.
 fn dialog_dir(config: &Config) -> Option<PathBuf> {
@@ -534,20 +556,12 @@ fn pick_file(config: &Config) -> Option<PathBuf> {
     dialog.pick_file()
 }
 
-/// File > Save As, after the dialog picks `new_path`: re-targets
-/// `project.path` and writes it there. Kept separate from `PlayerApp::
-/// save_as` (which also owns the dialog) so it is testable without one.
-fn save_as_to(project: &mut bm_project::Project, new_path: PathBuf) -> Result<(), bm_project::ProjectError> {
-    project.path = new_path;
-    bm_project::save(project)
-}
-
 /// File > New's starting point: valid (see `bm_format::validate`) but
 /// empty — no samples, patterns or tracks yet.
 fn blank_composition() -> bm_format::Composition {
     bm_format::Composition {
         metadata: bm_format::Metadata {
-            version: bm_format::SUPPORTED_FORMAT_VERSIONS[0].to_string(),
+            version: bm_format::CURRENT_FORMAT_VERSION.to_string(),
             title: t("file.default_title").to_string(),
             bpm: 120,
             steps_per_beat: 4,
@@ -636,7 +650,7 @@ impl eframe::App for PlayerApp {
                 r.stream_error_logged = true;
                 stream_error = true;
             }
-            if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+            if play_pause_requested(&ctx) {
                 r.transport.toggle_play();
             }
             r.transport.sync(&r.view);
@@ -783,15 +797,7 @@ impl eframe::App for PlayerApp {
             self.save_config();
         }
         if let Some(choice) = outcome.discard {
-            // Save (when offered at all) writes the composition that is
-            // about to be replaced/closed, *before* running the action
-            // that was waiting on this answer; Discard just runs it as-is.
-            if choice == dialogs::DiscardChoice::Save {
-                self.save();
-            }
-            if let Some(action) = self.pending_action.take() {
-                self.run_action(&ctx, action);
-            }
+            self.resolve_discard(&ctx, choice);
         }
 
         let title = self.window_title();
@@ -915,6 +921,7 @@ mod tests {
         assert!(c.samples.is_empty());
         assert!(c.patterns.is_empty());
         assert!(c.arrangement.tracks.is_empty());
+        assert_eq!(c.metadata.version, bm_format::CURRENT_FORMAT_VERSION);
         assert!(bm_format::validate::validate(&c).is_ok());
     }
 
@@ -959,21 +966,6 @@ mod tests {
         let after = std::fs::read(&bmz_path).unwrap();
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(before, after, "save() must not touch a .bmz-sourced project");
-    }
-
-    #[test]
-    fn save_as_to_retargets_the_path_and_writes_there() {
-        let dir = std::env::temp_dir().join(format!("bm-gui-save-as-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut project = bm_project::load(&demo()).unwrap();
-        let new_path = dir.join("copy.bm1");
-
-        save_as_to(&mut project, new_path.clone()).unwrap();
-
-        assert_eq!(project.path, new_path);
-        let reloaded = bm_project::load(&new_path).unwrap();
-        std::fs::remove_dir_all(&dir).ok();
-        assert_eq!(reloaded.composition.metadata.title, "Demo");
     }
 
     #[test]
@@ -1045,10 +1037,7 @@ mod tests {
         app.guard(&ctx, PendingAction::Close);
         assert_eq!(app.dialog, Some(Dialog::ConfirmDiscard));
 
-        // What app.rs's update() does with `outcome.discard ==
-        // Some(DiscardChoice::Discard)`, without driving the dialog's own UI.
-        let action = app.pending_action.take().expect("an action was deferred");
-        app.run_action(&ctx, action);
+        app.resolve_discard(&ctx, dialogs::DiscardChoice::Discard);
 
         assert!(matches!(app.state, State::Empty));
         let on_disk = bm_project::load(&path).unwrap();
@@ -1073,16 +1062,63 @@ mod tests {
         let ctx = egui::Context::default();
         app.guard(&ctx, PendingAction::Close);
 
-        // What app.rs's update() does with `outcome.discard ==
-        // Some(DiscardChoice::Save)`.
-        app.save();
-        let action = app.pending_action.take().expect("an action was deferred");
-        app.run_action(&ctx, action);
+        app.resolve_discard(&ctx, dialogs::DiscardChoice::Save);
 
         assert!(matches!(app.state, State::Empty));
         let on_disk = bm_project::load(&path).unwrap();
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(on_disk.composition.metadata.title, "Edited", "save must persist the edit first");
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_composition_open_and_unsaved() {
+        let mut app = PlayerApp::new(&egui::Context::default(), Some(demo()), None);
+        wait_until_loaded(&mut app);
+        {
+            let State::Ready(ready) = &mut app.state else { panic!("should be open") };
+            ready.view.dirty = true;
+            // A folder that does not exist: writing there fails.
+            ready.loaded.project.path = std::env::temp_dir().join("bm-gui-no-such-folder/song.bm1");
+        }
+        let ctx = egui::Context::default();
+        app.guard(&ctx, PendingAction::Close);
+
+        app.resolve_discard(&ctx, dialogs::DiscardChoice::Save);
+
+        assert!(matches!(app.state, State::Ready(_)), "nothing may be discarded");
+        assert!(app.is_dirty());
+        assert!(app.pending_action.is_none());
+        assert!(app.errors.latest().is_some(), "the failure is reported");
+    }
+
+    #[test]
+    fn space_is_not_play_pause_while_typing() {
+        let ctx = egui::Context::default();
+        let mut text = String::new();
+        let mut frame = |focus: bool| {
+            let space = egui::Event::Key {
+                key: egui::Key::Space,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            };
+            let raw = egui::RawInput { events: vec![space], ..Default::default() };
+            let mut requested = false;
+            let mut output = ctx.run_ui(raw, |ui| {
+                requested = play_pause_requested(ui.ctx());
+                let field = ui.text_edit_singleline(&mut text);
+                if focus {
+                    field.request_focus();
+                }
+            });
+            output.textures_delta.clear();
+            requested
+        };
+
+        assert!(frame(false), "no text field has the focus");
+        frame(true);
+        assert!(!frame(true), "the space is being typed");
     }
 
     #[test]

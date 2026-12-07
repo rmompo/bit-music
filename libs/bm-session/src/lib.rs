@@ -52,10 +52,15 @@ pub struct Session {
 }
 
 impl Session {
+    /// Number of frames of the mix (`master` holds one value per channel and
+    /// frame).
+    pub fn master_frames(&self) -> usize {
+        self.master.len() / self.channels.max(1) as usize
+    }
+
     /// Total duration of the mixed audio, in seconds.
     pub fn master_duration_seconds(&self) -> f64 {
-        let frames = self.master.len() / self.channels.max(1) as usize;
-        frames as f64 / bm_render::OUTPUT_SAMPLE_RATE as f64
+        self.master_frames() as f64 / bm_render::OUTPUT_SAMPLE_RATE as f64
     }
 }
 
@@ -140,6 +145,8 @@ mod tests {
         // before the arrangement does).
         let longest = session.tracks.iter().map(|t| t.audio.data.len()).max().unwrap();
         assert_eq!(session.master.len(), longest);
+        // Two values per frame in stereo.
+        assert_eq!(session.master_frames() * 2, session.master.len());
         assert!(session.master_duration_seconds() > 2.0);
     }
 

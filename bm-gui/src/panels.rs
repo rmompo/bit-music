@@ -666,7 +666,7 @@ fn sample_properties(ui: &mut egui::Ui, l: &mut Loaded, view: &mut ViewState, uu
                     t("prop.length"),
                     format!("{:.2} s", audio.duration_seconds()),
                 );
-                icon_row(ui, regular::WAVE_SQUARE, t("prop.frames"), audio.data.len().to_string());
+                icon_row(ui, regular::WAVE_SQUARE, t("prop.frames"), audio.frames().to_string());
                 icon_row(ui, regular::WAVE_TRIANGLE, t("prop.sample_rate"), format!("{} Hz", audio.sample_rate));
                 let channels = if audio.channels() > 1 { t("prop.stereo") } else { t("prop.mono") };
                 icon_row(ui, regular::INTERSECT, t("prop.channels"), channels);

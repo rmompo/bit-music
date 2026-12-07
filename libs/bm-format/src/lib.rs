@@ -19,10 +19,10 @@ use thiserror::Error;
 pub use model::{Arrangement, Composition, KeyValue, Metadata, Pattern, Sample, Track};
 pub use validate::{ValidationError, SUPPORTED_FORMAT_VERSIONS};
 
-/// Format version a `1.0` composition is upgraded to the moment it is
-/// parsed (see `migrate::migrate_v1_0_references`). Saving a migrated
-/// composition writes it back at this version.
-const MIGRATED_FORMAT_VERSION: &str = "1.1";
+/// The format version the tools write: new compositions start at it, and a
+/// `1.0` composition is upgraded to it the moment it is parsed (see
+/// `migrate::migrate_v1_0_references`).
+pub const CURRENT_FORMAT_VERSION: &str = "1.1";
 
 #[derive(Debug, Error)]
 pub enum FormatError {
@@ -44,7 +44,7 @@ pub fn parse_composition(text: &str) -> Result<Composition, FormatError> {
     validate::apply_sample_defaults(&mut composition)?;
     if composition.metadata.version == "1.0" {
         migrate::migrate_v1_0_references(&mut composition);
-        composition.metadata.version = MIGRATED_FORMAT_VERSION.to_string();
+        composition.metadata.version = CURRENT_FORMAT_VERSION.to_string();
     }
     validate::validate(&composition)?;
     Ok(composition)

@@ -9,7 +9,7 @@
 pub mod package;
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use bm_format::{Composition, FormatError};
@@ -183,6 +183,70 @@ pub fn save(project: &Project) -> Result<(), ProjectError> {
         path: project.path.display().to_string(),
         source,
     })
+}
+
+/// Writes `project` to `new_path` and makes that its path ("Save As"). A
+/// relative sample reference is rewritten so that it still names the same
+/// file from the new folder (nothing is copied); an absolute one is left as
+/// it is. If writing fails, `project` is not changed.
+pub fn save_as(project: &mut Project, new_path: PathBuf) -> Result<(), ProjectError> {
+    let mut moved = project.clone();
+    for declared in moved.declared_files.values_mut() {
+        *declared = rebase(declared, folder_of(&project.path), folder_of(&new_path));
+    }
+    moved.path = new_path;
+    save(&moved)?;
+    *project = moved;
+    Ok(())
+}
+
+/// The folder `file` is in (`.` for a bare file name).
+fn folder_of(file: &Path) -> &Path {
+    file.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+/// `declared`, a sample reference of a composition in `from`, as it has to be
+/// written in a composition in `to`. Stays absolute when there is no relative
+/// way between the two (another drive on Windows).
+fn rebase(declared: &str, from: &Path, to: &Path) -> String {
+    let (from, to) = (normalize(from), normalize(to));
+    if Path::new(declared).is_absolute() || from == to {
+        return declared.to_string();
+    }
+    let target = normalize(&from.join(declared));
+    relative_to(&target, &to).unwrap_or_else(|| target.to_string_lossy().into_owned())
+}
+
+/// `path` made absolute, with its `.` and `..` resolved textually.
+fn normalize(path: &Path) -> PathBuf {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut normalized = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            other => normalized.push(other),
+        }
+    }
+    normalized
+}
+
+/// The `/`-separated path that leads from `base` to `target`, both normalized.
+/// `None` if they have nothing in common.
+fn relative_to(target: &Path, base: &Path) -> Option<String> {
+    let target: Vec<_> = target.components().collect();
+    let base: Vec<_> = base.components().collect();
+    let common = target.iter().zip(&base).take_while(|(a, b)| a == b).count();
+    if common == 0 {
+        return None;
+    }
+    let mut parts = vec!["..".to_string(); base.len() - common];
+    parts.extend(target[common..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()));
+    Some(parts.join("/"))
 }
 
 /// Checks that every sample `project.composition` references is present and
@@ -379,5 +443,52 @@ mod tests {
         let reloaded = reloaded.unwrap();
         assert_eq!(reloaded.composition.metadata.title, "Untitled");
         assert!(reloaded.composition.samples.is_empty());
+    }
+
+    #[test]
+    fn rebase_points_at_the_same_file_from_the_new_folder() {
+        let from = Path::new("/music/songs");
+        let rebased = |declared: &str, to: &str| rebase(declared, from, Path::new(to));
+
+        assert_eq!(rebased("kick.wav", "/music/songs"), "kick.wav");
+        assert_eq!(rebased("../samples/kick.wav", "/music/songs"), "../samples/kick.wav");
+        assert_eq!(rebased("kick.wav", "/music"), "songs/kick.wav");
+        assert_eq!(rebased("../samples/kick.wav", "/music"), "samples/kick.wav");
+        assert_eq!(rebased("../samples/kick.wav", "/music/other/v2"), "../../samples/kick.wav");
+        #[cfg(unix)]
+        assert_eq!(rebased("/abs/kick.wav", "/elsewhere"), "/abs/kick.wav");
+    }
+
+    #[test]
+    fn save_as_into_another_folder_still_finds_every_sample() {
+        let bm1 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demos/songs/song1.bm1");
+        let mut project = load(&bm1).unwrap();
+
+        let dir = std::env::temp_dir().join(format!("bm-project-save-as-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let new_path = dir.join("copy.bm1");
+
+        save_as(&mut project, new_path.clone()).unwrap();
+        let reloaded = load(&new_path).unwrap();
+        let reports = check_samples(&reloaded);
+        std::fs::remove_dir_all(&dir).ok();
+
+        assert_eq!(project.path, new_path);
+        assert_eq!(project.declared_files, reloaded.declared_files);
+        assert_eq!(reports.len(), 5);
+        assert!(reports.iter().all(|r| r.outcome.is_ok()), "{reports:?}");
+    }
+
+    #[test]
+    fn a_failed_save_as_leaves_the_project_as_it_was() {
+        let bm1 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demos/songs/song1.bm1");
+        let mut project = load(&bm1).unwrap();
+        let declared = project.declared_files.clone();
+
+        let unwritable = std::env::temp_dir().join("bm-project-no-such-folder/copy.bm1");
+        assert!(save_as(&mut project, unwritable).is_err());
+
+        assert_eq!(project.path, bm1);
+        assert_eq!(project.declared_files, declared);
     }
 }

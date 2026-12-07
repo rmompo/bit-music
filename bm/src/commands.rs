@@ -109,7 +109,7 @@ fn open_and_report(file: &Path) -> Option<Session> {
             println!(
                 "  sample '{}': {} frames @ {} Hz ({:.2}s)",
                 sample.id,
-                audio.data.len(),
+                audio.frames(),
                 audio.sample_rate,
                 audio.duration_seconds(),
             );
@@ -118,7 +118,7 @@ fn open_and_report(file: &Path) -> Option<Session> {
 
     println!(
         "Mixed buffer: {} frames @ {} Hz ({:.2}s)",
-        session.master.len(),
+        session.master_frames(),
         OUTPUT_SAMPLE_RATE,
         session.master_duration_seconds(),
     );
