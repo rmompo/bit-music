@@ -12,7 +12,7 @@ use crate::panels::{ERR_COLOR, MIN_KEY_WIDTH};
 use crate::widgets::IconButton;
 
 /// Product name, as shown in the title bar and in About.
-pub const PRODUCT: &str = "bit-music gui-player";
+pub const PRODUCT: &str = "bit-music bm-gui";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const LICENSE: &str = "MIT OR Apache-2.0";
 

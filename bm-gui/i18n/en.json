@@ -83,7 +83,7 @@
   "dlg.about": "About",
   "dlg.quit": "Quit",
   "dlg.export": "Export",
-  "dlg.quit_question": "Do you want to quit bit-music gui-player?",
+  "dlg.quit_question": "Do you want to quit bit-music bm-gui?",
   "btn.cancel": "Cancel",
   "btn.quit": "Quit",
   "btn.ok": "OK",

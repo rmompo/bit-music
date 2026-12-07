@@ -582,7 +582,7 @@ mod tests {
     fn starts_empty_and_titled_with_the_app_name() {
         let app = PlayerApp::new(&egui::Context::default(), None, None);
         assert!(matches!(app.state, State::Empty));
-        assert_eq!(app.window_title(), "bit-music gui-player");
+        assert_eq!(app.window_title(), "bit-music bm-gui");
     }
 
     #[test]
@@ -591,7 +591,7 @@ mod tests {
         assert!(matches!(app.state, State::Loading { .. }));
         wait_until_loaded(&mut app);
         assert!(matches!(app.state, State::Ready(_)));
-        assert_eq!(app.window_title(), "Demo - bit-music gui-player");
+        assert_eq!(app.window_title(), "Demo - bit-music bm-gui");
         // A successful open goes into the history; a failed one does not.
         assert_eq!(app.config.last_opened.len(), 1);
         assert!(app.config.last_opened[0].key.ends_with("song1.bm1"));
@@ -615,7 +615,7 @@ mod tests {
         let mut app = PlayerApp::new(&egui::Context::default(), Some("/no/such/file.bm1".into()), None);
         wait_until_loaded(&mut app);
         assert!(matches!(app.state, State::Failed { .. }));
-        assert_eq!(app.window_title(), "bit-music gui-player");
+        assert_eq!(app.window_title(), "bit-music bm-gui");
         assert!(app.config.last_opened.is_empty());
     }
 
@@ -626,7 +626,7 @@ mod tests {
         let State::Ready(ready) = &app.state else { panic!("the demo should be open") };
         let session = ready.loaded.session.as_ref().expect("the demo has audio");
 
-        let dir = std::env::temp_dir().join(format!("gui-player-export-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bm-gui-export-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(export_file_name(&ready.loaded.project.path));
         assert_eq!(path.file_name().unwrap(), "song1.wav");
@@ -645,7 +645,7 @@ mod tests {
         wait_until_loaded(&mut app);
         let State::Ready(ready) = &app.state else { panic!("the demo should be open") };
 
-        let dir = std::env::temp_dir().join(format!("gui-player-package-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bm-gui-package-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(package_file_name(&ready.loaded.project.path));
         assert_eq!(path.file_name().unwrap(), "song1.bmz");

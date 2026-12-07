@@ -1,6 +1,6 @@
 //! The interface's texts, in every language it supports.
 //!
-//! Each language is a flat JSON file of `key: text` in `gui-player/i18n/`,
+//! Each language is a flat JSON file of `key: text` in `bm-gui/i18n/`,
 //! embedded in the executable. Texts with values use `{name}` placeholders
 //! (see [`tf`]). A key missing from the current language falls back to
 //! English, and then to the key itself, so a gap never breaks the interface.

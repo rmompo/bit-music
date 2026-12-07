@@ -53,7 +53,7 @@ fn run() -> eframe::Result {
         .map(|p| config::Config::load_or_create(p).0.window())
         .unwrap_or_else(|| config::Config::default().with_defaults().window());
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("bit-music gui-player")
+        .with_title(dialogs::PRODUCT)
         .with_icon(std::sync::Arc::new(app_icon()))
         .with_inner_size([window.width as f32, window.height as f32])
         .with_min_inner_size([640.0, 420.0])
@@ -64,7 +64,7 @@ fn run() -> eframe::Result {
     let options = eframe::NativeOptions { viewport, ..Default::default() };
 
     eframe::run_native(
-        "bit-music gui-player",
+        dialogs::PRODUCT,
         options,
         Box::new(move |cc| Ok(Box::new(app::PlayerApp::new(&cc.egui_ctx, initial, config_path)))),
     )

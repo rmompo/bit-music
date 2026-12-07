@@ -148,7 +148,7 @@ mod tests {
     #[test]
     fn loads_a_bmz_package_completely_like_its_bm1() {
         let project = bm_project::load(&demo()).unwrap();
-        let out = std::env::temp_dir().join(format!("gui-player-loader-pkg-{}.bmz", std::process::id()));
+        let out = std::env::temp_dir().join(format!("bm-gui-loader-pkg-{}.bmz", std::process::id()));
         bm_project::write_package(&project, &out).unwrap();
 
         let LoadOutcome::Loaded(l) = load_blocking(&out) else {
@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn a_missing_sample_still_loads_but_without_audio() {
-        let dir = std::env::temp_dir().join(format!("gui-player-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bm-gui-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let song = r#"{
             "metadata": { "version": "1.0", "title": "t", "bpm": 120 },

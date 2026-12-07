@@ -22,7 +22,7 @@ fn main() {
     let lock = std::fs::read_to_string(&lock_path).expect("could not read Cargo.lock");
 
     let packages = parse(&lock);
-    let root = "gui-player";
+    let root = "bm-gui";
 
     // Internal libraries reachable from this crate.
     let mut internal = BTreeSet::new();

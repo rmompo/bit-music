@@ -27,13 +27,7 @@ fi
 
 cargo build --release --target "${TARGET}" -p "${PACKAGE}"
 
-# The executable has the package's name, except the GUI: package gui-player
-# builds bm-gui.
-BINARY="${PACKAGE}"
-if [ "${PACKAGE}" = "gui-player" ]; then
-    BINARY="bm-gui"
-fi
-
-BIN="target/${TARGET}/release/${BINARY}"
+# The executable has the package's own name (bm, bm-gui).
+BIN="target/${TARGET}/release/${PACKAGE}"
 echo
 echo "Executable generated: ${BIN}"

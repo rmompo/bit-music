@@ -1,5 +1,5 @@
 [package]
-name = "gui-player"
+name = "bm-gui"
 description = "bit-music graphical player"
 build = "build.rs"
 version.workspace = true

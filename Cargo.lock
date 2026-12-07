@@ -604,6 +604,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "bm-gui"
+version = "0.1.0"
+dependencies = [
+ "bm-dsp",
+ "bm-format",
+ "bm-playback",
+ "bm-project",
+ "bm-render",
+ "bm-session",
+ "bm-timeline",
+ "bm-wav",
+ "chrono",
+ "eframe",
+ "egui-phosphor",
+ "rfd",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bm-playback"
 version = "0.5.0"
 dependencies = [
@@ -1680,26 +1700,6 @@ dependencies = [
  "presser",
  "thiserror 2.0.20",
  "windows 0.62.2",
-]
-
-[[package]]
-name = "gui-player"
-version = "0.1.0"
-dependencies = [
- "bm-dsp",
- "bm-format",
- "bm-playback",
- "bm-project",
- "bm-render",
- "bm-session",
- "bm-timeline",
- "bm-wav",
- "chrono",
- "eframe",
- "egui-phosphor",
- "rfd",
- "serde",
- "serde_json",
 ]
 
 [[package]]
