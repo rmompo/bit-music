@@ -11,6 +11,9 @@ affects all of them.
 The content is JSON, but the file extension is **`.bm1`** (e.g.
 `song1.bm1`), not `.json` — it unambiguously identifies the format.
 
+A composition can also travel together with its samples as a
+[`.bmz` package](#packages-bmz).
+
 ## Overall structure
 
 ```json
@@ -67,7 +70,12 @@ A `1.0` file has no `uuid` field: reading one generates a fresh uuid per
 sample/pattern and rewrites `patterns[].sample` /
 `arrangement.tracks[].sequence[]` from the old `id` strings to the new
 uuids, the same way validation or any other read-time step works —
-invisibly, every time such a file is opened.
+invisibly, every time such a file is opened. Until the file is saved, the
+uuids are therefore different on each read.
+
+In a `1.1` file nothing is rewritten: references must be uuids. A
+sample or pattern written without a `uuid` still gets a generated one,
+but nothing in the file can be referring to it.
 
 ## `samples[]`
 
@@ -133,8 +141,8 @@ in `sample.rootNote` (`"C#"`, `"Eb"`); the older spelling with the accidental
 after the octave (`"C4#"`, `"D3b"`) is still **accepted when reading**, so
 existing compositions keep working, but the tools write and document the
 canonical one. (The accidental can appear once, in one place: `"C#4#"` is
-rejected.) The format version stays `1.0`: nothing that was valid stops being
-valid.
+rejected.) Accepting both spellings needs no format version of its own:
+nothing that was valid stops being valid.
 
 Each `step` lasts a fixed unit of time (the pattern's "grid"). The exact
 step↔real-time relationship is derived from `metadata.bpm` and
@@ -225,6 +233,43 @@ separately, as a shape error, before these rules are checked. `bm
 check-integrity` runs all of this without touching the audio files; `bm
 check-samples` additionally checks that every sample file exists and is a
 well-formed `.wav`.
+
+## Saving
+
+Writing a composition serializes it as it was read, which means after the
+read-time steps above, not byte for byte as it was on disk:
+
+- the version is `1.1`, with a `uuid` on every sample and pattern;
+- `rootNote`/`rootOctave` are written on every sample, including the ones
+  that had been taken from the defaults;
+- `stepsPerBeat` and `others` are always written;
+- `sample.file` is written exactly as it was declared, never as the
+  resolved absolute path.
+
+## Packages (`.bmz`)
+
+A `.bmz` is a zip (deflate) holding a composition and its samples:
+
+```
+bm1/<name>.bm1      the composition
+samples/...         the audio files it references
+```
+
+- In the packaged `.bm1`, every `sample.file` is rewritten to
+  `../samples/...`.
+- A sample declared with a relative path that stays inside the
+  composition's folder keeps that folder structure under `samples/`. An
+  absolute path, or one that uses `..`, is flattened to
+  `<folder>/<file>`, adding parent folders (or a numeric suffix) only to
+  avoid a collision.
+- A sample that cannot be read is left out of the zip; the composition
+  still references it, and the tool reports it.
+- Reading takes the first `.bm1` under `bm1/`, or else the first `.bm1`
+  anywhere in the zip. Samples are resolved inside the archive, and the
+  whole package is held in memory.
+
+Today only `bm-gui` opens and writes packages; the `bm` command-line
+player reads `.bm1` files only.
 
 ## Playback semantics
 

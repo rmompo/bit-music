@@ -153,3 +153,10 @@ there, unchanged, and still used by anything that has no reason to care
 about channels (most tests, and any future tool that just wants "the
 samples" without touching multi-channel machinery). Nothing forces a
 caller to opt into the `_multi` API.
+
+## Known gaps
+
+- **More than 8 channels is not handled in live playback.** `bm-playback`
+  caps the mix at `MAX_MIX_CHANNELS` (8) but upmixes its buffers to the
+  uncapped width, so a source with more channels would play wrongly.
+

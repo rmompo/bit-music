@@ -2,9 +2,10 @@
 
 Status: **in progress.** Steps 0 (file lifecycle) and 1 (metadata) are
 implemented. The uuid/identity migration is implemented, and with it the
-`id` field of steps 2/3 (Sample/Pattern id, editable); the rest of steps
-2-4 (file/root note/octave for samples; sample/steps for patterns; the
-arrangement itself for tracks) is not — this document tracks the roadmap
+`id` field of steps 2/3 (Sample/Pattern id, editable) plus a sample's
+`color`; the rest of steps 2-4 (file/root note/octave for samples;
+sample/steps for patterns; the arrangement itself for tracks) is not —
+this document tracks the roadmap
 and the decisions as they are made, on `feature/gui-editor`. No design
 ("how") is settled for a step beyond what its own entry below says; treat
 any detail not explicitly marked decided as still open.
@@ -35,6 +36,7 @@ Editing is being added one area at a time, in this order:
 3. **Patterns tab** — edit patterns (id, sample, steps). **`id`
    implemented**; sample/steps not started.
 4. **Tracks** — edit the arrangement (per-track sequence of patterns).
+   Not started.
 
 Each step is expected to land as its own reviewable piece of work, in this
 order, before moving to the next.
@@ -43,9 +45,9 @@ order, before moving to the next.
 
 - **New** asks where to create the `.bm1` (a native save dialog, like
   Export), writes a *blank* composition there — valid metadata
-  (`version`, `title`, `bpm`, `stepsPerBeat`), but no samples, patterns or
-  tracks yet — and opens it through the exact same pipeline as File > Open.
-  This only works because empty collections are now accepted as
+  (`version` = `bm_format::CURRENT_FORMAT_VERSION`, `title`, `bpm` 120, `stepsPerBeat` 4), but no samples,
+  patterns or tracks yet — and opens it through the exact same pipeline as
+  File > Open. This only works because empty collections are accepted as
   structurally valid (`bm_format::validate` no longer requires at least
   one sample/pattern/track — that was purely a hand-written-file sanity
   check with no way, before this, to ever produce a legitimately empty
@@ -56,22 +58,19 @@ order, before moving to the next.
   resolved path `load` leaves in memory, so a relative reference survives
   a round trip). Silent on success (routine, not worth interrupting for);
   a failure goes to the error log, like every other background issue.
-- **Save As** asks for a new location, re-targets the open project's path
-  to it, and saves there (`app::save_as_to`); later Saves go to the new
-  location.
-- **Close** returns to the empty state. No confirmation dialog: there is
-  no way yet to actually change a composition (steps 1-4 are what would
-  make that possible), so there is never anything to lose.
-- **Deliberately out of scope for this step**, to be picked up once an
-  editing step actually needs it:
-  - **Unsaved-changes tracking** (a dirty flag, warning before Close /
-    Open-another / Quit, a title-bar marker). Nothing can mutate an open
-    composition yet, so there is nothing to track; step 1 should add this
-    once it introduces the first real edit.
-  - **Editing a `.bmz`-sourced composition.** Save/Save As are disabled
-    for one (its samples live only inside the archive, not as loose files
-    a `.bm1` could point back to); Export > Package remains the way to
-    persist it. Revisit if/when that combination is actually wanted.
+- **Save As** asks for a new location, saves there and re-targets the open
+  project to it (`bm_project::save_as`); later Saves go to the new
+  location. In another folder, each relative sample reference is rewritten
+  so that it still names the same file (an absolute one is left alone);
+  no sample is copied — *Export > Package* is the way to take them along.
+  If writing fails, the project keeps its previous path.
+- **Close** returns to the empty state, after the unsaved-changes guard
+  described below.
+- **Editing a `.bmz`-sourced composition.** Its fields can be edited, but
+  Save/Save As are disabled (its samples live only inside the archive, not
+  as loose files a `.bm1` could point back to); *File > Export > Package*
+  is the way to persist the changes. Exporting does not clear the
+  unsaved-changes mark.
 
 ## Step 1 — Metadata tab (implemented)
 
@@ -143,6 +142,10 @@ Close, and Quit (both the menu item and the window's own close button).
 - Quit specifically: dirty routes to `ConfirmDiscard` instead of
   `ConfirmQuit` (a strict superset — resolving it either way answers "was
   quitting confirmed?" too), so there is never a double prompt.
+
+If Save fails, the deferred action is dropped: the composition stays open,
+still unsaved, and the reason is in the error log
+(`PlayerApp::resolve_discard`).
 
 `PlayerApp::guard` is the shared entry point (checks `dirty`, defers or
 runs via `PendingAction`/`run_action`); `request_quit` is Quit's own
@@ -226,7 +229,8 @@ full-workspace test run and a compiled `.exe` checkpoint before moving on.
 the user to confirm the demo song (still a `1.0` file on disk) loads,
 plays and looks exactly as before, and that Save writes it back out as
 `1.1` with uuids added (both confirmed directly, via a throwaway
-load/save/reload harness, ahead of the user's own live test).
+load/save/reload harness, ahead of the user's own live test). The demo
+song in the repository has since been saved as `1.1`.
 
 ### Sample/Pattern `id` is now editable (implemented)
 
@@ -255,38 +259,33 @@ through, rather than letting a bad Save discover it later.
 
 ### Sample `color` is now editable (implemented)
 
-A new row right below **Sample** (Samples > Properties): a color swatch,
-locked until double-clicked — the same interaction as the `id` rows above
-it, not egui's always-clickable `color_edit_button_srgba` (tried first,
-then replaced: a single click must not open anything). What double-click
-opens is deliberately **basic**: one row of `palette::SAMPLE_COLORS` (the
-app's own small, fixed set, already used to auto-assign a sample's
-default color) drawn as plain clickable swatches — not egui's full
-HSV/hex picker. Clicking a swatch applies it and locks the row back up;
-Escape locks it back up without picking.
+A **Color** row right below **Sample** (Samples > Properties): a swatch
+that opens a small popup on **double-click** (the same gesture as the `id`
+rows; a single click must not open anything). The picker is deliberately
+**basic**: one row of `palette::SAMPLE_COLORS` (the app's own small, fixed
+set, also used to auto-assign a sample's default color) and, under it, a
+single **hue strip** (click or drag; fixed saturation and brightness). No
+alpha, no RGB/hex input, not egui's full HSV picker. Picking applies the
+color and closes the popup; Escape or a click outside closes it without
+picking.
 
 Persisted in the `.bm1` as `Sample.color: Option<String>` (`"#RRGGBB"`,
-validated by `bm_format::validate`'s new `InvalidColor`) — an
-**additive** format change, no version bump needed (same as
-`rootNote`/`rootOctave`: optional, defaulted when absent, so every
-`1.0`/`1.1` file written before this still reads fine).
+validated by `bm_format::validate`'s `InvalidColor`) — an **additive**
+format change, no version bump needed (same as `rootNote`/`rootOctave`:
+optional, so every `1.0`/`1.1` file written before this still reads fine).
 
 - `palette::to_hex`/`from_hex` convert between `Color32` and the stored
-  string. A sample with no stored `color` keeps today's behavior exactly:
+  string. A sample with no stored `color` keeps the previous behavior:
   `ViewState::new` assigns one from `palette::sample_color`, by the
   sample's position among `samples[]`.
-- `panels::basic_color_picker` (just the row of swatches) is split out of
-  `panels::editable_color_row` (the lock/unlock shell around it) so it's
-  testable on its own — it's always the first thing drawn in whatever
-  `Ui` it gets, so a simulated click at a known position reliably lands
-  on the first swatch.
+- `panels::basic_color_picker` (the swatches) and `panels::hue_strip` are
+  split out of `panels::editable_color_row` (the swatch and popup shell)
+  so each is testable on its own. The popup's open state is egui's own
+  (`egui::Popup`), not part of `ViewState`.
 - Picking a color writes `sample.color` (as hex) and
   `view.sample_colors` (the cache every other view — list rows, the
   arrangement's clips and track swatches — already reads from) in the
-  same step, so the change shows up everywhere at once with no extra
-  wiring. `view.editing_color: Option<String>` (the sample uuid whose
-  picker is open) is simpler than `LabelEdit`: a color pick has no draft
-  text and claims no keyboard focus.
+  same step, so the change shows up everywhere at once.
 
 ## Open questions (not yet decided, steps 2-4 and beyond)
 

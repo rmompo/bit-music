@@ -15,7 +15,11 @@ cross-compilation is the root `.cargo/config.toml`; build scripts are in
 bit-music/
   Cargo.toml             workspace (members: libs/*, tools/*, bm, bm-gui)
   .cargo/config.toml     mingw linker for x86_64-pc-windows-gnu
-  scripts/               build-windows.sh / build-linux.sh / build-all.sh [package]
+  scripts/               build-windows.sh / build-linux.sh / build-all.sh [package],
+                         package-windows.sh, and the icon and license generators
+  assets/                the application icon, shared by both executables
+  demos/                 the demo composition and its synthesized samples
+  specs/                 the specs shared by every component
   libs/                  bm-dsp bm-format bm-wav bm-timeline bm-project
                          bm-render bm-playback bm-session
   tools/                 development tools (gen-demo-samples)
@@ -28,10 +32,10 @@ bit-music/
 | Crate | Responsibility | Originally in `bm/src` |
 |---|---|---|
 | `bm-dsp` | Numeric audio primitives: `AudioBuffer` (carries a channel count; interleaved data), resampling, downmix/upmix, normalize, mix-into, semitones→ratio, each with a multi-channel (`_multi`) form alongside its original mono one. Pure, no I/O, real-time safe | `audio` (resample/downmix), `mix` (mix_into/normalize) |
-| `bm-format` | The `.bm1` contract: serde model, note notation, validation rules, supported format versions, default resolution, parse/serialize from/to `&str`. Pure, no file or audio I/O | `model`, `note`, `validate` |
+| `bm-format` | The `.bm1` contract: serde model, note notation, validation rules, supported format versions, default resolution, the `1.0` → `1.1` migration, parse/serialize from/to `&str`. Pure, no file or audio I/O | `model`, `note`, `validate` |
 | `bm-wav` | Read, write and header-check `.wav` files (returns `bm-dsp::AudioBuffer`); `_multi` variants keep every channel instead of downmixing to mono | `audio` (load/write/check) |
 | `bm-timeline` | Arrangement → per-track timeline (grid/column model, looping, silence padding) and `seconds_per_step`. Pure | `resolve` |
-| `bm-project` | Everything touching the file system for a composition: load a `.bm1`, resolve sample paths relative to it, report which samples are present/valid. Returns structured reports, never prints | `loader`, sample checks from `commands` |
+| `bm-project` | Everything touching the file system for a composition: load and save a `.bm1`, resolve sample paths relative to it, report which samples are present/valid, read and write `.bmz` packages. Returns structured reports, never prints | `loader`, sample checks from `commands` |
 | `bm-render` | Timeline + decoded samples → one buffer per track and the master mix; pitch-shift per step; `_multi` variants render at an explicit channel count, upmixing a narrower voice to fit | `mix`, `pitch` |
 | `bm-playback` | Audio device output (`cpal`): non-blocking engine with play/pause/stop/seek/loop, per-track mute, master volume, sample previews, position exposed atomically; mixes per output channel and reconciles with the device's own channel count (pass-through/average/duplicate) | `playback` |
 | `bm-session` | Thin facade "open a project and get everything ready to play/export", at the composition's real channel count (`Session::channels`). No logic of its own | `load_and_mix` in `commands` |
@@ -61,7 +65,7 @@ Tools    gen-demo-samples (-> bm-wav)
 | Consumer | Libraries |
 |---|---|
 | `bm` (CLI) | `bm-format`, `bm-project`, `bm-session`, `bm-render`, `bm-wav`, `bm-playback` |
-| `bm-gui` | `bm-format`, `bm-project`, `bm-session`, `bm-timeline`, `bm-playback` |
+| `bm-gui` | all eight: `bm-format`, `bm-project`, `bm-session`, `bm-timeline`, `bm-playback`, `bm-render`, `bm-wav`, `bm-dsp` |
 | `tools/gen-demo-samples` | `bm-wav` |
 
 ## Rules
@@ -89,7 +93,12 @@ Beyond moving code, the split added what a GUI and an editor need:
   even when paused, for auditioning a sample or a pattern.
 - `bm-render` can also render a single pattern on its own (`render_pattern`). Its
   mixing logic is separated from `cpal` and unit-tested.
-- `bm-format` can serialize (`to_json`) as well as parse.
+- `bm-format` can serialize (`to_json`) as well as parse, and
+  `bm-project` can write a project back (`save`, `save_as`) or bundle it with its
+  samples (`write_package`, see [`format.md`](format.md#packages-bmz)).
+- Samples and patterns are referenced by **uuid** everywhere (timeline,
+  decoded-audio maps, reports); `id` is only a display label. See
+  [`format.md`](format.md#identity-uuid-vs-id).
 
 Not yet done: solo per track, envelope/note duration.
 
@@ -103,13 +112,19 @@ what changed and why.
 Each library carries its own version in its `Cargo.toml` (not inherited from
 the workspace), bumped when its public API changes: `bm-playback` is at
 0.5.0 (master volume, previews, asking whether one is sounding, the scope
-windows for oscilloscopes, and — as of this bump — per-channel mixing and
-per-channel scopes), `bm-render` at 0.3.0 (`render_pattern`, and — as of
-this bump — `render_tracks_multi`/`render_pattern_multi` and
+windows for oscilloscopes, and per-channel mixing and scopes), `bm-render`
+at 0.3.0 (`render_pattern`, `render_tracks_multi`/`render_pattern_multi` and
 `TrackBuffer::native_channels`), `bm-dsp` and `bm-wav` at 0.2.0 (their
 `_multi` multi-channel siblings), `bm-session` at 0.2.0 (`Session::channels`),
-`bm-project` at 0.2.0 (declared sample files) and the rest at 0.1.0. The
-GUI's *Tools > Libraries* window shows them.
+`bm-project` at 0.2.0 (declared sample files), and `bm-format` and
+`bm-timeline` at 0.1.0. The GUI's *Help > Libraries* window shows them.
+
+**Pending:** the uuid migration changed public APIs that these numbers do not
+reflect yet: `bm-format` (the `uuid` and `color` fields, the `migrate`
+module, `CURRENT_FORMAT_VERSION`, validation errors), `bm-timeline` (`Clip::pattern_uuid`,
+`ResolvedStep::sample_uuid`), `bm-project` (`save`, `save_as`,
+`SampleReport::sample_uuid`), `bm-render` (sample maps keyed by uuid) and
+`bm-session` (the same, and `Session::master_frames`).
 
 ## Licensing
 

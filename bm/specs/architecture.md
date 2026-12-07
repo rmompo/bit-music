@@ -1,4 +1,4 @@
-# player — architecture
+# bm — architecture
 
 Command-line player, built as the `bm` executable: `bm play song.bm1`,
 plus validation subcommands (`bm check-integrity`, `bm check-samples`,
@@ -38,7 +38,7 @@ placeholder `bm magik`.
   and by every subcommand except `magik`, which deliberately accepts arbitrary
   trailing arguments because its switches are not defined yet.
 - **`check-integrity` vs `check-samples`**: the first validates the structure
-  and the id references (through `bm_project::load`, which parses and
+  and the uuid references (through `bm_project::load`, which parses and
   validates with `bm-format`) without touching the audio files; the second
   additionally checks that each sample file exists and is a well-formed
   `.wav`, reading only its header (`bm_project::check_samples`); `check` runs
@@ -47,9 +47,9 @@ placeholder `bm magik`.
   supported `.bm1` format versions, and loading rejects a composition whose
   `metadata.version` is not supported.
 - **`bm export`**: reuses the same pipeline as `play` (`bm_session::open`),
-  writing the mixed buffer to a `.wav` with the same base name as the input
-  via `bm_wav::write_wav`
-  (16-bit PCM). Only `--wav` is implemented; MP3 was deliberately deferred
+  writing the mixed buffer to a `.wav` with the same base name as the input,
+  next to it (overwriting an existing one), via `bm_wav::write_wav_multi`
+  (16-bit PCM, with the composition's channel count). Only `--wav` is implemented; MP3 was deliberately deferred
   — a real MP3 encoder either means embedding LAME via `mp3lame-sys`
   (autotools-based build, cross-compilation risk not yet evaluated) or
   shelling out to an external `ffmpeg`/`lame`, which would break the
@@ -103,9 +103,11 @@ command line:
 - **No note envelope/duration**: each sample plays in full once triggered
   (no cutoff on the next step, no fade-out), which can cause heavy overlap
   with long, sustained samples.
-- **Mono only**: everything is downmixed to mono; there is no stereo
-  panning.
+- **No panning**: stereo samples play in real stereo (see
+  `../../specs/stereo-audio.md`), but a note or a track cannot be placed.
 - **Simple normalization**: one fixed gain, computed from the peak of the
   full mix, keeps it from clipping. Heavy overlap therefore lowers the overall
-  volume (and muting a track makes the rest quieter) instead of being handled
-  with something more elaborate such as compression.
+  volume instead of being handled with something more elaborate such as
+  compression.
+- **No `.bmz` packages**: every subcommand reads a `.bm1` only
+  (`bm_project::load`, not `load_path`). `bm-gui` is what opens packages.
