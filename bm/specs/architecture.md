@@ -87,7 +87,7 @@ demo composition and its synthesized samples live in `demos/`.
 
 The player is a thin application over the shared libraries described in
 `../../specs/libraries.md` (format, project loading, timeline, rendering,
-playback, ...). What lives in `player/src` is only what is specific to the
+playback, ...). What lives in `bm/src` is only what is specific to the
 command line:
 
 - `commands.rs` — each CLI subcommand: chains the libraries and decides how

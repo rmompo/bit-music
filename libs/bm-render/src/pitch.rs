@@ -47,9 +47,11 @@ mod tests {
     fn sample_at(root_note: &str, root_octave: u8) -> Sample {
         Sample {
             id: "s".to_string(),
+            uuid: "s".to_string(),
             file: "s.wav".to_string(),
             root_note: Some(root_note.to_string()),
             root_octave: Some(root_octave),
+            color: None,
         }
     }
 

@@ -1,55 +1,180 @@
 {
   "metadata": {
-    "version": "1.0",
+    "version": "1.1",
     "title": "Demo",
     "bpm": 120,
+    "stepsPerBeat": 4,
     "others": [
-      { "key": "author", "value": "rmompo" },
-      { "key": "sampleDefaultNote", "value": "C" },
-      { "key": "sampleDefaultOctave", "value": "4" }
+      {
+        "key": "sampleDefaultNote",
+        "value": "C"
+      },
+      {
+        "key": "sampleDefaultOctave",
+        "value": "4"
+      },
+      {
+        "key": "author",
+        "value": "rmompo"
+      }
     ]
   },
   "samples": [
-    { "id": "kick", "file": "../samples/kick.wav" },
-    { "id": "snare", "file": "../samples/snare.wav" },
-    { "id": "hihat", "file": "../samples/hihat.wav" },
-    { "id": "epiano", "file": "../samples/epiano.wav", "rootNote": "C", "rootOctave": 3 },
-    { "id": "sax", "file": "../samples/sax.wav", "rootNote": "C", "rootOctave": 3 }
+    {
+      "id": "kick",
+      "uuid": "23c233a1-cb73-43cc-b895-558955f5d039",
+      "file": "../samples/kick.wav",
+      "rootNote": "C",
+      "rootOctave": 4,
+      "color": "#50BEBE"
+    },
+    {
+      "id": "snare",
+      "uuid": "aabd7c75-617c-4004-a362-8f85b239f5d1",
+      "file": "../samples/snare.wav",
+      "rootNote": "C",
+      "rootOctave": 4
+    },
+    {
+      "id": "hihat",
+      "uuid": "3d17e00f-697e-45d7-b8fe-015202227fc6",
+      "file": "../samples/hihat.wav",
+      "rootNote": "C",
+      "rootOctave": 4
+    },
+    {
+      "id": "epiano",
+      "uuid": "39c935d2-53f7-4126-bfd4-42ad06aa3f2f",
+      "file": "../samples/epiano.wav",
+      "rootNote": "C",
+      "rootOctave": 3,
+      "color": "#C864A0"
+    },
+    {
+      "id": "sax",
+      "uuid": "9b5cae01-e421-4929-a61a-12aed78e84f1",
+      "file": "../samples/sax.wav",
+      "rootNote": "C",
+      "rootOctave": 3
+    }
   ],
   "patterns": [
     {
       "id": "kickA",
-      "sample": "kick",
-      "steps": ["C4", null, null, null, "C4", null, null, null]
+      "uuid": "b6d551cb-8fc7-46d4-bcc0-3e68f148104e",
+      "sample": "23c233a1-cb73-43cc-b895-558955f5d039",
+      "steps": [
+        "C4",
+        null,
+        null,
+        null,
+        "C4",
+        null,
+        null,
+        null
+      ]
     },
     {
       "id": "snareA",
-      "sample": "snare",
-      "steps": [null, null, null, null, "C4", null, null, null]
+      "uuid": "3dc73503-6f08-493b-8ecc-ce0959e1414b",
+      "sample": "aabd7c75-617c-4004-a362-8f85b239f5d1",
+      "steps": [
+        null,
+        null,
+        null,
+        null,
+        "C4",
+        null,
+        null,
+        null
+      ]
     },
     {
       "id": "hihatA",
-      "sample": "hihat",
-      "steps": ["C4", "C4", "C4", "C4", "C4", "C4", "C4", "C4"]
+      "uuid": "38c1a489-a61e-4dc7-8e1f-d6fbbfbf010c",
+      "sample": "3d17e00f-697e-45d7-b8fe-015202227fc6",
+      "steps": [
+        "C4",
+        "C4",
+        "C4",
+        "C4",
+        "C4",
+        "C4",
+        "C4",
+        "C4"
+      ]
     },
     {
       "id": "epianoA",
-      "sample": "epiano",
-      "steps": ["C3", null, "E3", null, "G3", null, "E3", null]
+      "uuid": "442d72b6-4622-4561-9b7a-91c2712a7160",
+      "sample": "39c935d2-53f7-4126-bfd4-42ad06aa3f2f",
+      "steps": [
+        "C3",
+        null,
+        "E3",
+        null,
+        "G3",
+        null,
+        "E3",
+        null
+      ]
     },
     {
       "id": "saxA",
-      "sample": "sax",
-      "steps": ["C4", "D4", "E4", "G4", "F#4", "D4", "C4", null, "C4", "D4", "E4", "G4"]
+      "uuid": "3b15862f-94a5-492c-8c41-38d2c74206d6",
+      "sample": "9b5cae01-e421-4929-a61a-12aed78e84f1",
+      "steps": [
+        "C4",
+        "D4",
+        "E4",
+        "G4",
+        "F#4",
+        "D4",
+        "C4",
+        null,
+        "C4",
+        "D4",
+        "E4",
+        "G4"
+      ]
     }
   ],
   "arrangement": {
     "tracks": [
-      { "id": "kick", "sequence": ["kickA", "kickA"] },
-      { "id": "snare", "sequence": ["snareA", "snareA"] },
-      { "id": "hihat", "sequence": ["hihatA", "hihatA"] },
-      { "id": "epiano", "sequence": ["epianoA"] },
-      { "id": "sax", "sequence": ["saxA", null] }
+      {
+        "id": "kick",
+        "sequence": [
+          "b6d551cb-8fc7-46d4-bcc0-3e68f148104e",
+          "b6d551cb-8fc7-46d4-bcc0-3e68f148104e"
+        ]
+      },
+      {
+        "id": "snare",
+        "sequence": [
+          "3dc73503-6f08-493b-8ecc-ce0959e1414b",
+          "3dc73503-6f08-493b-8ecc-ce0959e1414b"
+        ]
+      },
+      {
+        "id": "hihat",
+        "sequence": [
+          "38c1a489-a61e-4dc7-8e1f-d6fbbfbf010c",
+          "38c1a489-a61e-4dc7-8e1f-d6fbbfbf010c"
+        ]
+      },
+      {
+        "id": "epiano",
+        "sequence": [
+          "442d72b6-4622-4561-9b7a-91c2712a7160"
+        ]
+      },
+      {
+        "id": "sax",
+        "sequence": [
+          "3b15862f-94a5-492c-8c41-38d2c74206d6",
+          null
+        ]
+      }
     ]
   }
 }

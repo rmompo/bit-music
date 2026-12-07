@@ -39,6 +39,13 @@ pub enum ProjectError {
 
     #[error("'{path}' is not a bit-music package (it has no .bm1 file inside)")]
     NoComposition { path: String },
+
+    #[error("could not serialize composition for '{path}': {source}")]
+    Serialize {
+        path: String,
+        #[source]
+        source: serde_json::Error,
+    },
 }
 
 /// Where a project's bytes live: the real file system, or an in-memory
@@ -77,9 +84,10 @@ pub struct Project {
     /// the `.bm1`'s directory) for [`SampleSource::Disk`], or a zip entry
     /// name for [`SampleSource::Archive`].
     pub composition: Composition,
-    /// Each sample's `file` exactly as written in the `.bm1`, by sample id
-    /// (for showing what is stored, as opposed to the resolved path, and
-    /// for planning a `.bmz`'s folder structure).
+    /// Each sample's `file` exactly as written in the `.bm1`, by sample
+    /// **uuid** (not its display id, so this stays correct even if `id` is
+    /// later renamed) — for showing what is stored, as opposed to the
+    /// resolved path, and for planning a `.bmz`'s folder structure.
     pub declared_files: HashMap<String, String>,
     /// Where to read a sample's bytes from.
     pub source: SampleSource,
@@ -88,7 +96,12 @@ pub struct Project {
 /// Result of checking one sample file.
 #[derive(Debug)]
 pub struct SampleReport {
+    /// Display label, for printing (`bm check-samples`, the GUI's
+    /// properties panel).
     pub sample_id: String,
+    /// The stable reference, for matching a report back to its sample
+    /// without depending on `id` staying the same.
+    pub sample_uuid: String,
     /// The (already resolved) path or archive entry that was checked.
     pub file: String,
     /// `Ok` if the file exists and is a well-formed `.wav`.
@@ -128,7 +141,7 @@ pub fn load(path: &Path) -> Result<Project, ProjectError> {
     let declared_files = composition
         .samples
         .iter()
-        .map(|s| (s.id.clone(), s.file.clone()))
+        .map(|s| (s.uuid.clone(), s.file.clone()))
         .collect();
 
     let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
@@ -141,6 +154,34 @@ pub fn load(path: &Path) -> Result<Project, ProjectError> {
         composition,
         declared_files,
         source: SampleSource::Disk,
+    })
+}
+
+/// Writes `project` back to its own `path` as a `.bm1` (pretty-printed
+/// JSON), overwriting whatever is there — the counterpart to [`load`]. To
+/// "Save As" a new location, set `project.path` first (`save` always
+/// writes there, never prompts).
+///
+/// Each sample's `file` is written back exactly as declared
+/// (`project.declared_files`), not the resolved path `load` leaves in
+/// `composition.samples[].file` — so a relative reference (or one meant
+/// relative to wherever the `.bm1` will actually live) survives a round
+/// trip unchanged instead of being baked into an absolute path from this
+/// one session.
+pub fn save(project: &Project) -> Result<(), ProjectError> {
+    let mut composition = project.composition.clone();
+    for sample in &mut composition.samples {
+        if let Some(declared) = project.declared_files.get(&sample.uuid) {
+            sample.file = declared.clone();
+        }
+    }
+    let json = bm_format::to_json(&composition).map_err(|source| ProjectError::Serialize {
+        path: project.path.display().to_string(),
+        source,
+    })?;
+    std::fs::write(&project.path, json).map_err(|source| ProjectError::Io {
+        path: project.path.display().to_string(),
+        source,
     })
 }
 
@@ -162,6 +203,7 @@ pub fn check_samples(project: &Project) -> Vec<SampleReport> {
             };
             SampleReport {
                 sample_id: sample.id.clone(),
+                sample_uuid: sample.uuid.clone(),
                 file: sample.file.clone(),
                 outcome,
             }
@@ -212,7 +254,7 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demos/songs/song1.bm1");
         let project = load(&path).unwrap();
         let kick = project.composition.samples.iter().find(|s| s.id == "kick").unwrap();
-        let declared = &project.declared_files["kick"];
+        let declared = &project.declared_files[&kick.uuid];
         assert!(!Path::new(declared).is_absolute());
         assert_ne!(&kick.file, declared);
         assert!(kick.file.ends_with(declared.trim_start_matches("./")));
@@ -261,5 +303,81 @@ mod tests {
         let via_load_path = load_path(&bm1).unwrap();
         assert!(matches!(via_load_path.source, SampleSource::Disk));
         assert_eq!(via_load_path.composition.metadata.title, "Demo");
+    }
+
+    #[test]
+    fn save_writes_declared_paths_not_the_resolved_ones() {
+        let bm1 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demos/songs/song1.bm1");
+        let mut project = load(&bm1).unwrap();
+        // The in-memory sample.file is already resolved (absolute-ish);
+        // saving must write the original declared (relative) one back.
+        let kick_uuid = project.composition.samples.iter().find(|s| s.id == "kick").unwrap().uuid.clone();
+        let declared_kick = project.declared_files[&kick_uuid].clone();
+
+        let dir = std::env::temp_dir().join(format!("bm-project-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        project.path = dir.join("copy.bm1");
+
+        save(&project).unwrap();
+        let written = std::fs::read_to_string(&project.path).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+
+        assert!(
+            written.contains(&declared_kick),
+            "expected the declared path {declared_kick:?} in:\n{written}"
+        );
+        let kick_resolved = project.composition.samples.iter().find(|s| s.id == "kick").unwrap();
+        assert_ne!(&kick_resolved.file, &declared_kick, "sanity: load did resolve it in memory");
+        assert!(!written.contains(&kick_resolved.file), "must not write the resolved path");
+    }
+
+    #[test]
+    fn save_then_load_round_trips_a_composition() {
+        let bm1 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demos/songs/song1.bm1");
+        let mut project = load(&bm1).unwrap();
+
+        let dir = std::env::temp_dir().join(format!("bm-project-roundtrip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        project.path = dir.join("song.bm1");
+        save(&project).unwrap();
+
+        let reloaded = load(&project.path).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+
+        assert_eq!(reloaded.composition.metadata.title, "Demo");
+        assert_eq!(reloaded.composition.samples.len(), project.composition.samples.len());
+    }
+
+    #[test]
+    fn save_writes_a_brand_new_empty_composition() {
+        use bm_format::{Arrangement, Metadata};
+
+        let dir = std::env::temp_dir().join(format!("bm-project-new-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let project = Project {
+            path: dir.join("untitled.bm1"),
+            composition: bm_format::Composition {
+                metadata: Metadata {
+                    version: "1.0".to_string(),
+                    title: "Untitled".to_string(),
+                    bpm: 120,
+                    steps_per_beat: 4,
+                    others: Vec::new(),
+                },
+                samples: Vec::new(),
+                patterns: Vec::new(),
+                arrangement: Arrangement { tracks: Vec::new() },
+            },
+            declared_files: std::collections::HashMap::new(),
+            source: SampleSource::Disk,
+        };
+
+        save(&project).unwrap();
+        let reloaded = load(&project.path);
+        std::fs::remove_dir_all(&dir).ok();
+
+        let reloaded = reloaded.unwrap();
+        assert_eq!(reloaded.composition.metadata.title, "Untitled");
+        assert!(reloaded.composition.samples.is_empty());
     }
 }

@@ -90,11 +90,11 @@ its own samples; `1` for an all-mono composition). Samples load via
 `load_wav`/`load_wav_bytes`; tracks render via `render_tracks_multi` at
 that channel count. `master_duration_seconds` accounts for it (divides by
 `channels`, not treating every sample as one frame). The two WAV-export
-call sites (`bm export --wav` in `player/src/commands.rs`, the GUI's File
-> Export > WAV in `gui-player/src/app.rs`) write with
+call sites (`bm export --wav` in `bm/src/commands.rs`, the GUI's File
+> Export > WAV in `bm-gui/src/app.rs`) write with
 `write_wav_multi(..., session.channels)` instead of the mono `write_wav`.
 
-**`gui-player`** — `Transport`'s preview/track scope methods return
+**`bm-gui`** — `Transport`'s preview/track scope methods return
 per-channel traces (`Vec<Vec<f32>>` for a sample/pattern preview,
 `Vec<Vec<Vec<f32>>>` for every track) instead of a flat `Vec<f32>`; the
 single-channel versions were removed once nothing used them anymore.
@@ -113,7 +113,7 @@ the same shape: a place where a buffer's own `channels()` no longer
 reflected what that specific source actually was, because something else
 upstream had already widened it to fit alongside a wider sibling.
 
-1. **Pattern previews.** `gui-player` was still building every pattern
+1. **Pattern previews.** `bm-gui` was still building every pattern
    preview through the *mono-only* `render_pattern` (hardcoded
    `channels: 1`). For a mono pattern this happened to still report the
    right count, but for the `sax` pattern it silently corrupted the
@@ -136,7 +136,7 @@ upstream had already widened it to fit alongside a wider sibling.
    each track's *actual* native width on the side
    (`TrackBuffer::native_channels`, computed from the samples that
    specific track plays, before the homogenizing upmix), and having
-   `gui-player::Transport` truncate each track's scope to that instead of
+   `bm-gui::Transport` truncate each track's scope to that instead of
    trusting the engine's (necessarily shared) channel count.
 
 The lesson generalizes: whenever a buffer gets upmixed to share a width

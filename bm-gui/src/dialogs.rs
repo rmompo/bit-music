@@ -29,6 +29,11 @@ pub enum Dialog {
     Settings,
     About,
     ConfirmQuit,
+    /// Shown instead of acting immediately on New/Open/Open recent/a
+    /// dropped file/Close/Quit, whenever the open composition has unsaved
+    /// edits (`ViewState::dirty`) — any of them would otherwise discard
+    /// them silently. See `PlayerApp::guard`/`PendingAction`.
+    ConfirmDiscard,
     /// A message about the result of an operation (its text is passed to
     /// `show`).
     Notice,
@@ -43,10 +48,21 @@ impl Dialog {
             Dialog::Settings => t("dlg.settings"),
             Dialog::About => t("dlg.about"),
             Dialog::ConfirmQuit => t("dlg.quit"),
+            Dialog::ConfirmDiscard => t("dlg.unsaved_changes"),
             Dialog::Notice => t("dlg.export"),
             Dialog::Errors => t("dlg.errors"),
         }
     }
+}
+
+/// What the user chose on [`Dialog::ConfirmDiscard`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscardChoice {
+    /// Save first, then go ahead with whatever was deferred behind the
+    /// prompt.
+    Save,
+    /// Go ahead without saving.
+    Discard,
 }
 
 /// What closing the open dialog produced.
@@ -56,6 +72,10 @@ pub struct Outcome {
     pub quit: bool,
     /// The user accepted (OK) the edited configuration of Tools > Settings.
     pub settings: Option<Config>,
+    /// The user resolved [`Dialog::ConfirmDiscard`] with Save or Discard
+    /// (as opposed to Cancel, Esc or a click outside, which leave this
+    /// `None` — nothing deferred behind the prompt should happen).
+    pub discard: Option<DiscardChoice>,
     /// The area the dialog took on screen this frame (for tests).
     pub area: Option<egui::Rect>,
 }
@@ -63,7 +83,10 @@ pub struct Outcome {
 /// Shows the open dialog (if any) as a modal; clears it when the user
 /// closes it (its buttons, Esc or a click outside). `draft` is the copy of
 /// the configuration being edited while Settings is open; it is handed back
-/// in the outcome on OK and dropped otherwise.
+/// in the outcome on OK and dropped otherwise. `can_save` says whether
+/// [`Dialog::ConfirmDiscard`]'s Save button is enabled (a composition
+/// opened from a `.bmz` cannot be saved as a plain `.bm1` — see
+/// `PlayerApp::can_save`).
 ///
 /// `notice` is the text of a [`Dialog::Notice`].
 pub fn show(
@@ -72,6 +95,7 @@ pub fn show(
     draft: &mut Option<Config>,
     notice: &str,
     errors: &mut ErrorLog,
+    can_save: bool,
 ) -> Outcome {
     let Some(dialog) = *open else { return Outcome::default() };
     let mut close = false;
@@ -97,6 +121,9 @@ pub fn show(
             Dialog::ConfirmQuit => {
                 ui.label(t("dlg.quit_question"));
             }
+            Dialog::ConfirmDiscard => {
+                ui.label(t("dlg.unsaved_changes_question"));
+            }
             Dialog::Notice => {
                 ui.add(egui::Label::new(notice).wrap());
             }
@@ -115,6 +142,19 @@ pub fn show(
                     }
                     if ui.button(t("btn.quit")).clicked() {
                         outcome.quit = true;
+                    }
+                });
+            }
+            Dialog::ConfirmDiscard => {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(t("btn.cancel")).clicked() {
+                        close = true;
+                    }
+                    if ui.button(t("btn.discard")).clicked() {
+                        outcome.discard = Some(DiscardChoice::Discard);
+                    }
+                    if ui.add_enabled(can_save, egui::Button::new(t("btn.save"))).clicked() {
+                        outcome.discard = Some(DiscardChoice::Save);
                     }
                 });
             }
@@ -159,7 +199,7 @@ pub fn show(
         }
     });
     outcome.area = Some(modal.response.rect);
-    if outcome.quit || close || modal.should_close() {
+    if outcome.quit || outcome.discard.is_some() || close || modal.should_close() {
         *open = None;
         *draft = None;
     }
@@ -471,6 +511,7 @@ mod tests {
             Dialog::Settings,
             Dialog::About,
             Dialog::ConfirmQuit,
+            Dialog::ConfirmDiscard,
             Dialog::Notice,
             Dialog::Errors,
         ] {
@@ -478,7 +519,7 @@ mod tests {
             let mut draft = Some(Config::default().with_defaults());
             let mut errors = ErrorLog::default();
             errors.push("something went wrong\nover two lines");
-            egui::__run_test_ctx(|ctx| assert!(!show(ctx, &mut open, &mut draft, "done", &mut errors).quit));
+            egui::__run_test_ctx(|ctx| assert!(!show(ctx, &mut open, &mut draft, "done", &mut errors, true).quit));
             assert_eq!(open, Some(d));
         }
     }
@@ -536,7 +577,7 @@ mod tests {
             egui::__run_test_ctx(|ctx| {
                 // A few frames so the layout settles.
                 for _ in 0..3 {
-                    let outcome = show(ctx, &mut open, &mut draft, "", &mut errors);
+                    let outcome = show(ctx, &mut open, &mut draft, "", &mut errors, true);
                     size = outcome.area.map(|a| a.size());
                 }
             });

@@ -40,11 +40,30 @@ struct Ready {
     stream_error_logged: bool,
 }
 
+/// An action that would discard whatever is open (New, Open, Open recent, a
+/// dropped file, Close, Quit) — run right away when there is nothing to
+/// lose, or deferred behind [`Dialog::ConfirmDiscard`] when
+/// `ViewState::dirty` says there is. See [`PlayerApp::guard`].
+enum PendingAction {
+    New,
+    /// File > Open: the native file dialog is shown only once the guard
+    /// clears (no point asking where to open something the user might not
+    /// even proceed to open).
+    PickAndOpen,
+    /// File > Open recent, or a file dropped onto the window: the path is
+    /// already known.
+    OpenPath(PathBuf),
+    Close,
+    Quit,
+}
+
 pub struct PlayerApp {
     state: State,
     last_title: String,
     /// The modal dialog currently open, if any.
     dialog: Option<Dialog>,
+    /// An action waiting on [`Dialog::ConfirmDiscard`]'s answer.
+    pending_action: Option<PendingAction>,
     /// The user confirmed quitting, so the next close request goes through.
     quit_confirmed: bool,
     /// The text of the open [`Dialog::Notice`].
@@ -88,6 +107,7 @@ impl PlayerApp {
             state: State::Empty,
             last_title: String::new(),
             dialog: screenshot::initial_dialog(),
+            pending_action: None,
             // The developer screenshot mode closes the window by itself when it
             // is done, without asking.
             quit_confirmed: screenshot::ScreenshotJob::from_env().is_some(),
@@ -181,6 +201,83 @@ impl PlayerApp {
         self.state = next;
         if let Some(path) = opened {
             self.remember(&path);
+        }
+    }
+
+    /// File > New: asks where to create a blank composition (metadata
+    /// only, no samples/patterns/tracks yet — validation allows that, see
+    /// `bm_format::validate`), writes it, then opens it the same way
+    /// File > Open would.
+    fn new_file(&mut self, ctx: &egui::Context) {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(t("file.new_title"))
+            .add_filter(t("file.open_filter"), &["bm1"])
+            .set_file_name(t("file.new_default_name"));
+        if let Some(dir) = dialog_dir(&self.config) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(path) = dialog.save_file() else { return };
+        let project = bm_project::Project {
+            path: path.clone(),
+            composition: blank_composition(),
+            declared_files: std::collections::HashMap::new(),
+            source: bm_project::SampleSource::Disk,
+        };
+        match bm_project::save(&project) {
+            Ok(()) => self.open(ctx, path),
+            Err(err) => {
+                self.errors.push(tf("file.new_failed", &[("error", &err.to_string())]));
+            }
+        }
+    }
+
+    /// File > Save: writes the open composition back to its own path.
+    /// Silent on success (nothing to say — this is meant to be routine);
+    /// a failure goes to the error log. A no-op unless `can_save` (see the
+    /// menu bar) would have enabled it — in particular, a composition
+    /// opened from a `.bmz` cannot be saved this way (its samples live only
+    /// inside the archive, not as loose files); use Export > Package for
+    /// that instead.
+    fn save(&mut self) {
+        let State::Ready(ready) = &mut self.state else { return };
+        if !matches!(ready.loaded.project.source, bm_project::SampleSource::Disk) {
+            return;
+        }
+        match bm_project::save(&ready.loaded.project) {
+            Ok(()) => ready.view.dirty = false,
+            Err(err) => {
+                self.errors.push(tf("file.save_failed", &[("error", &err.to_string())]));
+            }
+        }
+    }
+
+    /// File > Save As: asks for a new location, writes the open
+    /// composition there, and re-targets it as the current file (so a
+    /// later Save writes there too). Same restriction as `save` regarding
+    /// where the composition came from.
+    fn save_as(&mut self) {
+        let State::Ready(ready) = &self.state else { return };
+        if !matches!(ready.loaded.project.source, bm_project::SampleSource::Disk) {
+            return;
+        }
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(t("file.save_as_title"))
+            .add_filter(t("file.open_filter"), &["bm1"])
+            .set_file_name(file_name(&ready.loaded.project.path));
+        if let Some(dir) = dialog_dir(&self.config) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(path) = dialog.save_file() else { return };
+
+        let State::Ready(ready) = &mut self.state else { return };
+        match save_as_to(&mut ready.loaded.project, path.clone()) {
+            Ok(()) => {
+                ready.view.dirty = false;
+                self.remember(&path);
+            }
+            Err(err) => {
+                self.errors.push(tf("file.save_failed", &[("error", &err.to_string())]));
+            }
         }
     }
 
@@ -323,11 +420,77 @@ impl PlayerApp {
 
     fn window_title(&self) -> String {
         match &self.state {
-            State::Ready(r) => format!(
-                "{} - {APP_TITLE}",
-                r.loaded.project.composition.metadata.title
-            ),
+            State::Ready(r) => {
+                let mark = if r.view.dirty { "*" } else { "" };
+                format!("{}{mark} - {APP_TITLE}", r.loaded.project.composition.metadata.title)
+            }
             _ => APP_TITLE.to_string(),
+        }
+    }
+
+    /// Any composition open at all, regardless of where it came from —
+    /// enough for Close, and for packaging (which only copies files, it
+    /// needs no decoded audio, so it works even with missing samples).
+    fn has_composition(&self) -> bool {
+        matches!(&self.state, State::Ready(_))
+    }
+
+    /// Save/Save As write a plain `.bm1`; a composition opened from a
+    /// `.bmz` has its samples only inside that archive, not as loose files
+    /// a `.bm1` could point back to, so they stay disabled for it
+    /// (Export > Package is the equivalent for that case).
+    fn can_save(&self) -> bool {
+        matches!(
+            &self.state,
+            State::Ready(r) if matches!(r.loaded.project.source, bm_project::SampleSource::Disk)
+        )
+    }
+
+    /// The open composition has edits not yet written to disk.
+    fn is_dirty(&self) -> bool {
+        matches!(&self.state, State::Ready(r) if r.view.dirty)
+    }
+
+    /// Runs `action` right away if there is nothing to lose (`!is_dirty()`),
+    /// otherwise defers it behind [`Dialog::ConfirmDiscard`] — see
+    /// [`PendingAction`].
+    fn guard(&mut self, ctx: &egui::Context, action: PendingAction) {
+        if self.is_dirty() {
+            self.pending_action = Some(action);
+            self.dialog = Some(Dialog::ConfirmDiscard);
+        } else {
+            self.run_action(ctx, action);
+        }
+    }
+
+    /// File > Quit, or the window's close button: the same dirty-aware
+    /// guard as New/Open/Close, except the "nothing to lose" case still
+    /// asks a plain "are you sure you want to quit?"
+    /// ([`Dialog::ConfirmQuit`]) rather than proceeding silently, unlike
+    /// the others — quitting always gets a confirmation of some kind.
+    fn request_quit(&mut self) {
+        if self.is_dirty() {
+            self.pending_action = Some(PendingAction::Quit);
+            self.dialog = Some(Dialog::ConfirmDiscard);
+        } else {
+            self.dialog = Some(Dialog::ConfirmQuit);
+        }
+    }
+
+    fn run_action(&mut self, ctx: &egui::Context, action: PendingAction) {
+        match action {
+            PendingAction::New => self.new_file(ctx),
+            PendingAction::PickAndOpen => {
+                if let Some(path) = pick_file(&self.config) {
+                    self.open(ctx, path);
+                }
+            }
+            PendingAction::OpenPath(path) => self.open(ctx, path),
+            PendingAction::Close => self.state = State::Empty,
+            PendingAction::Quit => {
+                self.quit_confirmed = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         }
     }
 }
@@ -369,6 +532,31 @@ fn pick_file(config: &Config) -> Option<PathBuf> {
         dialog = dialog.set_directory(dir);
     }
     dialog.pick_file()
+}
+
+/// File > Save As, after the dialog picks `new_path`: re-targets
+/// `project.path` and writes it there. Kept separate from `PlayerApp::
+/// save_as` (which also owns the dialog) so it is testable without one.
+fn save_as_to(project: &mut bm_project::Project, new_path: PathBuf) -> Result<(), bm_project::ProjectError> {
+    project.path = new_path;
+    bm_project::save(project)
+}
+
+/// File > New's starting point: valid (see `bm_format::validate`) but
+/// empty — no samples, patterns or tracks yet.
+fn blank_composition() -> bm_format::Composition {
+    bm_format::Composition {
+        metadata: bm_format::Metadata {
+            version: bm_format::SUPPORTED_FORMAT_VERSIONS[0].to_string(),
+            title: t("file.default_title").to_string(),
+            bpm: 120,
+            steps_per_beat: 4,
+            others: Vec::new(),
+        },
+        samples: Vec::new(),
+        patterns: Vec::new(),
+        arrangement: bm_format::Arrangement { tracks: Vec::new() },
+    }
 }
 
 /// The file name a composition's export starts with: its own name with a
@@ -423,7 +611,7 @@ impl eframe::App for PlayerApp {
             return;
         }
         if let Some(path) = dropped_path(&ctx) {
-            self.open(&ctx, path);
+            self.guard(&ctx, PendingAction::OpenPath(path));
         }
         self.poll_loading();
         if let Some(job) = &mut self.screenshot {
@@ -433,7 +621,7 @@ impl eframe::App for PlayerApp {
         // File > Quit.
         if ctx.input(|i| i.viewport().close_requested()) && !self.quit_confirmed {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.dialog = Some(Dialog::ConfirmQuit);
+            self.request_quit();
         }
         if self.screenshot.is_some() && screenshot::keep_errors_empty() {
             self.errors.clear();
@@ -464,12 +652,11 @@ impl eframe::App for PlayerApp {
         let mut actions = chrome::MenuActions::default();
         let recent: Vec<&str> = self.config.last_opened.iter().map(|e| e.value.as_str()).collect();
         let can_export = matches!(&self.state, State::Ready(r) if r.loaded.session.is_some());
-        // Packaging only copies files (it needs no decoded audio), so it is
-        // available for any open composition, even with missing samples.
-        let can_package = matches!(&self.state, State::Ready(_));
-        egui::Panel::top("menu_bar")
-            .frame(layout::compact(ui))
-            .show(ui, |ui| actions = chrome::menu_bar(ui, &recent, can_export, can_package));
+        let has_composition = self.has_composition();
+        let can_save = self.can_save();
+        egui::Panel::top("menu_bar").frame(layout::compact(ui)).show(ui, |ui| {
+            actions = chrome::menu_bar(ui, &recent, can_export, has_composition, can_save, has_composition);
+        });
 
         // The footer, the full width of the window. (The transport is not
         // here: it sits under the tracks, see `layout`.)
@@ -506,7 +693,29 @@ impl eframe::App for PlayerApp {
                 // Left column (tabs over properties), tracks and, under
                 // them, the transport, with their dividers.
                 let scopes = transport.track_scopes_multi(widgets::scope_points(arrangement::LEFT_WIDTH));
-                layout::show(ui, loaded, view, transport, &scopes);
+                let tempo_committed = layout::show(ui, loaded, view, transport, &scopes);
+                if tempo_committed {
+                    // bpm/steps per beat just changed: the timeline, the
+                    // rendered audio and the playback engine all depend on
+                    // tempo, so re-derive them the same way opening the
+                    // file would (see `loader::rebuild`) — the view (tab,
+                    // selection, mute flags, zoom) is untouched. Rebuilding
+                    // the engine loses its position and playing state (a
+                    // fresh one always starts paused at 0), so both are
+                    // captured first and restored after — in *steps*, not
+                    // seconds, so the cursor stays on the same beat instead
+                    // of drifting by however much the tempo just changed.
+                    let was_playing = transport.is_playing();
+                    let step_position = transport.position_seconds() / loaded.seconds_per_step.max(f64::EPSILON);
+
+                    *loaded = loader::rebuild(loaded.project.clone());
+                    *transport = Transport::new(loaded);
+
+                    transport.seek(step_position * loaded.seconds_per_step);
+                    if was_playing {
+                        transport.play();
+                    }
+                }
             }
         });
 
@@ -516,29 +725,30 @@ impl eframe::App for PlayerApp {
                 self.settings_draft = Some(self.config.clone());
             }
         }
-        let outcome = dialogs::show(
-            &ctx,
-            &mut self.dialog,
-            &mut self.settings_draft,
-            &self.notice,
-            &mut self.errors,
-        );
-        if outcome.quit {
-            self.quit_confirmed = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        if let Some(edited) = outcome.settings {
-            self.config.adopt_user_settings(&edited);
-            self.save_config();
-        }
 
+        // Everything that can *set* `self.dialog` (New/Open/.../Quit, via
+        // `guard`/`request_quit`) runs before `dialogs::show` below, so a
+        // dialog one of them just opened is already the one that gets
+        // rendered this same frame — not one frame late, which would only
+        // show up on whatever later interaction happened to repaint next
+        // (easy to read as "nothing happened" if none did).
+        if actions.new {
+            self.guard(&ctx, PendingAction::New);
+        }
         if let Some(path) = actions.open_path.take() {
-            self.open(&ctx, path);
+            self.guard(&ctx, PendingAction::OpenPath(path));
         }
         if actions.open {
-            if let Some(path) = pick_file(&self.config) {
-                self.open(&ctx, path);
-            }
+            self.guard(&ctx, PendingAction::PickAndOpen);
+        }
+        if actions.save {
+            self.save();
+        }
+        if actions.save_as {
+            self.save_as();
+        }
+        if actions.close {
+            self.guard(&ctx, PendingAction::Close);
         }
         if actions.export_wav {
             self.export_wav();
@@ -547,7 +757,41 @@ impl eframe::App for PlayerApp {
             self.export_package();
         }
         if actions.quit {
-            self.dialog = Some(Dialog::ConfirmQuit);
+            self.request_quit();
+        }
+
+        let confirming_discard = self.dialog == Some(Dialog::ConfirmDiscard);
+        let can_save = self.can_save();
+        let outcome = dialogs::show(
+            &ctx,
+            &mut self.dialog,
+            &mut self.settings_draft,
+            &self.notice,
+            &mut self.errors,
+            can_save,
+        );
+        if confirming_discard && self.dialog.is_none() && outcome.discard.is_none() {
+            // Cancel, Esc or a click outside: forget the deferred action.
+            self.pending_action = None;
+        }
+        if outcome.quit {
+            self.quit_confirmed = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if let Some(edited) = outcome.settings {
+            self.config.adopt_user_settings(&edited);
+            self.save_config();
+        }
+        if let Some(choice) = outcome.discard {
+            // Save (when offered at all) writes the composition that is
+            // about to be replaced/closed, *before* running the action
+            // that was waiting on this answer; Discard just runs it as-is.
+            if choice == dialogs::DiscardChoice::Save {
+                self.save();
+            }
+            if let Some(action) = self.pending_action.take() {
+                self.run_action(&ctx, action);
+            }
         }
 
         let title = self.window_title();
@@ -663,6 +907,182 @@ mod tests {
         assert_eq!(reopened_ready.loaded.sample_reports.len(), ready.loaded.sample_reports.len());
         assert!(reopened_ready.loaded.session.is_some());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn blank_composition_is_empty_but_structurally_valid() {
+        let c = blank_composition();
+        assert!(c.samples.is_empty());
+        assert!(c.patterns.is_empty());
+        assert!(c.arrangement.tracks.is_empty());
+        assert!(bm_format::validate::validate(&c).is_ok());
+    }
+
+    #[test]
+    fn save_writes_the_open_composition_back_to_its_own_path() {
+        let dir = std::env::temp_dir().join(format!("bm-gui-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("song.bm1");
+        std::fs::copy(demo(), &path).unwrap();
+
+        let mut app = PlayerApp::new(&egui::Context::default(), Some(path.clone()), None);
+        wait_until_loaded(&mut app);
+        assert!(matches!(app.state, State::Ready(_)));
+
+        app.save();
+
+        let reloaded = bm_project::load(&path).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(reloaded.composition.metadata.title, "Demo");
+        // Declared paths must stay relative, not get baked in as resolved.
+        let kick = reloaded.composition.samples.iter().find(|s| s.id == "kick").unwrap();
+        assert!(!Path::new(&reloaded.declared_files[&kick.uuid]).is_absolute());
+    }
+
+    #[test]
+    fn save_is_a_no_op_for_a_composition_opened_from_a_bmz() {
+        let mut app = PlayerApp::new(&egui::Context::default(), Some(demo()), None);
+        wait_until_loaded(&mut app);
+        let State::Ready(ready) = &app.state else { panic!("the demo should be open") };
+
+        let dir = std::env::temp_dir().join(format!("bm-gui-save-bmz-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bmz_path = dir.join("song.bmz");
+        bm_project::write_package(&ready.loaded.project, &bmz_path).unwrap();
+
+        let mut app = PlayerApp::new(&egui::Context::default(), Some(bmz_path.clone()), None);
+        wait_until_loaded(&mut app);
+        assert!(matches!(app.state, State::Ready(_)));
+
+        let before = std::fs::read(&bmz_path).unwrap();
+        app.save();
+        let after = std::fs::read(&bmz_path).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(before, after, "save() must not touch a .bmz-sourced project");
+    }
+
+    #[test]
+    fn save_as_to_retargets_the_path_and_writes_there() {
+        let dir = std::env::temp_dir().join(format!("bm-gui-save-as-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut project = bm_project::load(&demo()).unwrap();
+        let new_path = dir.join("copy.bm1");
+
+        save_as_to(&mut project, new_path.clone()).unwrap();
+
+        assert_eq!(project.path, new_path);
+        let reloaded = bm_project::load(&new_path).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(reloaded.composition.metadata.title, "Demo");
+    }
+
+    #[test]
+    fn guard_runs_the_action_immediately_when_nothing_is_dirty() {
+        let mut app = PlayerApp::new(&egui::Context::default(), Some(demo()), None);
+        wait_until_loaded(&mut app);
+        assert!(!app.is_dirty());
+
+        let ctx = egui::Context::default();
+        app.guard(&ctx, PendingAction::Close);
+
+        assert!(matches!(app.state, State::Empty), "nothing to lose: it should just run");
+        assert!(app.dialog.is_none());
+        assert!(app.pending_action.is_none());
+    }
+
+    #[test]
+    fn guard_defers_behind_confirm_discard_when_dirty() {
+        let mut app = PlayerApp::new(&egui::Context::default(), Some(demo()), None);
+        wait_until_loaded(&mut app);
+        let State::Ready(ready) = &mut app.state else { panic!("demo should be open") };
+        ready.view.dirty = true;
+
+        let ctx = egui::Context::default();
+        app.guard(&ctx, PendingAction::Close);
+
+        assert!(matches!(app.state, State::Ready(_)), "the action must not run yet");
+        assert_eq!(app.dialog, Some(Dialog::ConfirmDiscard));
+        assert!(matches!(app.pending_action, Some(PendingAction::Close)));
+    }
+
+    #[test]
+    fn request_quit_asks_a_plain_confirmation_when_not_dirty() {
+        let mut app = PlayerApp::new(&egui::Context::default(), Some(demo()), None);
+        wait_until_loaded(&mut app);
+        app.request_quit();
+        assert_eq!(app.dialog, Some(Dialog::ConfirmQuit));
+        assert!(app.pending_action.is_none());
+    }
+
+    #[test]
+    fn request_quit_defers_behind_confirm_discard_when_dirty() {
+        let mut app = PlayerApp::new(&egui::Context::default(), Some(demo()), None);
+        wait_until_loaded(&mut app);
+        let State::Ready(ready) = &mut app.state else { panic!("demo should be open") };
+        ready.view.dirty = true;
+
+        app.request_quit();
+
+        assert_eq!(app.dialog, Some(Dialog::ConfirmDiscard));
+        assert!(matches!(app.pending_action, Some(PendingAction::Quit)));
+    }
+
+    #[test]
+    fn resolving_discard_runs_the_pending_action_without_saving() {
+        let dir = std::env::temp_dir().join(format!("bm-gui-guard-discard-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("song.bm1");
+        std::fs::copy(demo(), &path).unwrap();
+
+        let mut app = PlayerApp::new(&egui::Context::default(), Some(path.clone()), None);
+        wait_until_loaded(&mut app);
+        {
+            let State::Ready(ready) = &mut app.state else { panic!("should be open") };
+            ready.view.dirty = true;
+            ready.loaded.project.composition.metadata.title = "Edited".to_string();
+        }
+        let ctx = egui::Context::default();
+        app.guard(&ctx, PendingAction::Close);
+        assert_eq!(app.dialog, Some(Dialog::ConfirmDiscard));
+
+        // What app.rs's update() does with `outcome.discard ==
+        // Some(DiscardChoice::Discard)`, without driving the dialog's own UI.
+        let action = app.pending_action.take().expect("an action was deferred");
+        app.run_action(&ctx, action);
+
+        assert!(matches!(app.state, State::Empty));
+        let on_disk = bm_project::load(&path).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(on_disk.composition.metadata.title, "Demo", "discard must not save the edit");
+    }
+
+    #[test]
+    fn resolving_save_writes_the_edit_before_running_the_pending_action() {
+        let dir = std::env::temp_dir().join(format!("bm-gui-guard-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("song.bm1");
+        std::fs::copy(demo(), &path).unwrap();
+
+        let mut app = PlayerApp::new(&egui::Context::default(), Some(path.clone()), None);
+        wait_until_loaded(&mut app);
+        {
+            let State::Ready(ready) = &mut app.state else { panic!("should be open") };
+            ready.view.dirty = true;
+            ready.loaded.project.composition.metadata.title = "Edited".to_string();
+        }
+        let ctx = egui::Context::default();
+        app.guard(&ctx, PendingAction::Close);
+
+        // What app.rs's update() does with `outcome.discard ==
+        // Some(DiscardChoice::Save)`.
+        app.save();
+        let action = app.pending_action.take().expect("an action was deferred");
+        app.run_action(&ctx, action);
+
+        assert!(matches!(app.state, State::Empty));
+        let on_disk = bm_project::load(&path).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(on_disk.composition.metadata.title, "Edited", "save must persist the edit first");
     }
 
     #[test]

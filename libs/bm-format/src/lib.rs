@@ -9,6 +9,7 @@
 //! - [`to_json`] serializes a composition back to JSON text (used by the
 //!   editor).
 
+pub mod migrate;
 pub mod model;
 pub mod note;
 pub mod validate;
@@ -17,6 +18,11 @@ use thiserror::Error;
 
 pub use model::{Arrangement, Composition, KeyValue, Metadata, Pattern, Sample, Track};
 pub use validate::{ValidationError, SUPPORTED_FORMAT_VERSIONS};
+
+/// Format version a `1.0` composition is upgraded to the moment it is
+/// parsed (see `migrate::migrate_v1_0_references`). Saving a migrated
+/// composition writes it back at this version.
+const MIGRATED_FORMAT_VERSION: &str = "1.1";
 
 #[derive(Debug, Error)]
 pub enum FormatError {
@@ -28,13 +34,18 @@ pub enum FormatError {
 }
 
 /// Parses `.bm1` JSON text: deserializes it, applies the sample defaults
-/// (`metadata.others` or `C4`), then validates the result.
+/// (`metadata.others` or `C4`), migrates a `1.0` composition's references
+/// to uuid (see `migrate`), then validates the result.
 ///
 /// Sample `file` paths are left exactly as written; resolving them against
 /// the composition's location is the job of `bm-project`.
 pub fn parse_composition(text: &str) -> Result<Composition, FormatError> {
     let mut composition: Composition = serde_json::from_str(text)?;
     validate::apply_sample_defaults(&mut composition)?;
+    if composition.metadata.version == "1.0" {
+        migrate::migrate_v1_0_references(&mut composition);
+        composition.metadata.version = MIGRATED_FORMAT_VERSION.to_string();
+    }
     validate::validate(&composition)?;
     Ok(composition)
 }
@@ -90,5 +101,36 @@ mod tests {
         assert_eq!(again.patterns[0].steps, original.patterns[0].steps);
         assert_eq!(again.arrangement.tracks[0].sequence, original.arrangement.tracks[0].sequence);
         assert_eq!(again.samples[0].root_note, original.samples[0].root_note);
+    }
+
+    #[test]
+    fn a_1_0_file_is_migrated_to_1_1_with_uuid_references_on_parse() {
+        let c = parse_composition(MINIMAL).unwrap();
+        // The format version was bumped in memory.
+        assert_eq!(c.metadata.version, "1.1");
+        // Every sample/pattern got a (non-empty, distinct) uuid.
+        assert!(!c.samples[0].uuid.is_empty());
+        assert_ne!(c.samples[0].uuid, c.samples[1].uuid);
+        assert!(!c.patterns[0].uuid.is_empty());
+        // References were rewritten from id to uuid.
+        assert_eq!(c.patterns[0].sample, c.samples[0].uuid);
+        assert_eq!(c.arrangement.tracks[0].sequence[0].as_deref(), Some(c.patterns[0].uuid.as_str()));
+    }
+
+    #[test]
+    fn a_1_1_file_with_explicit_uuids_is_read_as_is_no_further_migration() {
+        const V1_1: &str = r#"{
+            "metadata": { "version": "1.1", "title": "t", "bpm": 120 },
+            "samples": [ { "id": "s", "uuid": "sample-uuid", "file": "s.wav" } ],
+            "patterns": [ { "id": "p", "uuid": "pattern-uuid", "sample": "sample-uuid",
+                             "steps": ["C4", null, null, null] } ],
+            "arrangement": { "tracks": [ { "id": "tr", "sequence": ["pattern-uuid", null] } ] }
+        }"#;
+        let c = parse_composition(V1_1).unwrap();
+        assert_eq!(c.metadata.version, "1.1");
+        assert_eq!(c.samples[0].uuid, "sample-uuid");
+        assert_eq!(c.patterns[0].uuid, "pattern-uuid");
+        assert_eq!(c.patterns[0].sample, "sample-uuid");
+        assert_eq!(c.arrangement.tracks[0].sequence[0].as_deref(), Some("pattern-uuid"));
     }
 }

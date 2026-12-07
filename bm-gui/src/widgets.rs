@@ -7,6 +7,25 @@ use eframe::egui::{Button, Color32, Painter, Pos2, Rect, Response, RichText, Sha
 pub const ICON_BUTTON_SIZE: f32 = 28.0;
 const ICON_SIZE: f32 = 16.0;
 
+/// A text label with an icon glyph before it — a menu item, a tab, or
+/// anything else that is a plain text widget with an icon tacked on, as
+/// opposed to [`IconButton`] (icon only, square, its own widget).
+pub fn icon_label(icon: &str, label: &str) -> String {
+    format!("{icon}  {label}")
+}
+
+/// `icon` then `label`, side by side, with only `label` weakened — a
+/// property row's key column, drawn this way instead of weakening
+/// `icon_label`'s combined string so the icon reads at the same
+/// brightness everywhere, not dimmed along with a weak label.
+pub fn icon_weak_label(ui: &mut Ui, icon: &str, label: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.label(icon);
+        ui.label(RichText::new(label).weak());
+    });
+}
+
 /// A square (1:1) button with a centered icon; `selected` draws it pressed
 /// (toggles such as loop and mute).
 pub struct IconButton<'a> {

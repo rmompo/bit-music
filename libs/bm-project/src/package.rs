@@ -129,7 +129,7 @@ pub fn load_bmz(bytes: &[u8], display_path: PathBuf) -> Result<Project, ProjectE
     let declared_files: HashMap<String, String> = composition
         .samples
         .iter()
-        .map(|s| (s.id.clone(), s.file.clone()))
+        .map(|s| (s.uuid.clone(), s.file.clone()))
         .collect();
 
     let base_dir = zip_parent(&bm1_name);
@@ -225,7 +225,7 @@ fn shape_for(project: &Project, sample: &bm_format::Sample) -> Shape {
         SampleSource::Disk => {
             let declared = project
                 .declared_files
-                .get(&sample.id)
+                .get(&sample.uuid)
                 .map(String::as_str)
                 .unwrap_or(&sample.file);
             let p = Path::new(declared);
@@ -358,8 +358,18 @@ mod tests {
         assert_eq!(a, b);
     }
 
+    // `uuid` mirrors `id` here for readability: these tests build
+    // `declared_files`/compare destinations directly by the literal "a"/
+    // "b" strings, so keeping them equal keeps every call site unchanged.
     fn sample(id: &str, file: &str) -> bm_format::Sample {
-        bm_format::Sample { id: id.to_string(), file: file.to_string(), root_note: None, root_octave: None }
+        bm_format::Sample {
+            id: id.to_string(),
+            uuid: id.to_string(),
+            file: file.to_string(),
+            root_note: None,
+            root_octave: None,
+            color: None,
+        }
     }
 
     fn minimal_composition(samples: Vec<bm_format::Sample>) -> Composition {

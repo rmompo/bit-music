@@ -17,12 +17,16 @@ use crate::i18n::t;
 use crate::loader::{Loaded, SessionIssue};
 use crate::view::ViewState;
 
-fn sample_key(id: &str) -> String {
-    format!("sample:{id}")
+/// `uuid` is a sample's **uuid**, not its display id — preview keys must
+/// stay stable across an id rename, since nothing about renaming a label
+/// should ever need to rebuild the audio engine.
+fn sample_key(uuid: &str) -> String {
+    format!("sample:{uuid}")
 }
 
-fn pattern_key(id: &str) -> String {
-    format!("pattern:{id}")
+/// The same as [`sample_key`], for a pattern uuid.
+fn pattern_key(uuid: &str) -> String {
+    format!("pattern:{uuid}")
 }
 
 pub struct Transport {
@@ -54,8 +58,8 @@ impl Transport {
         let mut preview_ids: Vec<String> = Vec::new();
         let mut previews: Vec<AudioBuffer> = Vec::new();
         for s in &c.samples {
-            if let Some(audio) = session.samples.get(&s.id) {
-                preview_ids.push(sample_key(&s.id));
+            if let Some(audio) = session.samples.get(&s.uuid) {
+                preview_ids.push(sample_key(&s.uuid));
                 previews.push(audio.clone());
             }
         }
@@ -64,7 +68,7 @@ impl Transport {
             if let Some(audio) =
                 render_pattern_multi(p, &c.samples, &session.samples, l.seconds_per_step, channels)
             {
-                preview_ids.push(pattern_key(&p.id));
+                preview_ids.push(pattern_key(&p.uuid));
                 previews.push(audio);
             }
         }
@@ -154,35 +158,35 @@ impl Transport {
         }
     }
 
-    /// Whether sample `id` can be played on its own.
-    pub fn can_preview_sample(&self, id: &str) -> bool {
-        self.can_preview(&sample_key(id))
+    /// Whether sample `uuid` can be played on its own.
+    pub fn can_preview_sample(&self, uuid: &str) -> bool {
+        self.can_preview(&sample_key(uuid))
     }
 
-    /// Whether pattern `id` can be played on its own.
-    pub fn can_preview_pattern(&self, id: &str) -> bool {
-        self.can_preview(&pattern_key(id))
+    /// Whether pattern `uuid` can be played on its own.
+    pub fn can_preview_pattern(&self, uuid: &str) -> bool {
+        self.can_preview(&pattern_key(uuid))
     }
 
-    /// Plays sample `id` once, at its original pitch, on top of the
+    /// Plays sample `uuid` once, at its original pitch, on top of the
     /// transport (which is not touched).
-    pub fn preview_sample(&self, id: &str) {
-        self.preview(&sample_key(id));
+    pub fn preview_sample(&self, uuid: &str) {
+        self.preview(&sample_key(uuid));
     }
 
-    /// Plays pattern `id` once from its start, on top of the transport.
-    pub fn preview_pattern(&self, id: &str) {
-        self.preview(&pattern_key(id));
+    /// Plays pattern `uuid` once from its start, on top of the transport.
+    pub fn preview_pattern(&self, uuid: &str) {
+        self.preview(&pattern_key(uuid));
     }
 
-    /// Whether sample `id` is sounding as a preview right now.
-    pub fn is_previewing_sample(&self, id: &str) -> bool {
-        self.is_previewing(&sample_key(id))
+    /// Whether sample `uuid` is sounding as a preview right now.
+    pub fn is_previewing_sample(&self, uuid: &str) -> bool {
+        self.is_previewing(&sample_key(uuid))
     }
 
-    /// Whether pattern `id` is sounding as a preview right now.
-    pub fn is_previewing_pattern(&self, id: &str) -> bool {
-        self.is_previewing(&pattern_key(id))
+    /// Whether pattern `uuid` is sounding as a preview right now.
+    pub fn is_previewing_pattern(&self, uuid: &str) -> bool {
+        self.is_previewing(&pattern_key(uuid))
     }
 
     /// Whether any preview is sounding (the UI keeps repainting so its
@@ -198,16 +202,16 @@ impl Transport {
         }
     }
 
-    /// Oscilloscope values (`points` of them) for sample `id` while its
+    /// Oscilloscope values (`points` of them) for sample `uuid` while its
     /// preview sounds, one trace per channel (a mono sample still comes
     /// back with exactly one); empty otherwise.
-    pub fn preview_scope_sample_multi(&self, id: &str, points: usize) -> Vec<Vec<f32>> {
-        self.preview_scope_multi(&sample_key(id), points)
+    pub fn preview_scope_sample_multi(&self, uuid: &str, points: usize) -> Vec<Vec<f32>> {
+        self.preview_scope_multi(&sample_key(uuid), points)
     }
 
-    /// The same for pattern `id`.
-    pub fn preview_scope_pattern_multi(&self, id: &str, points: usize) -> Vec<Vec<f32>> {
-        self.preview_scope_multi(&pattern_key(id), points)
+    /// The same for a pattern uuid.
+    pub fn preview_scope_pattern_multi(&self, uuid: &str, points: usize) -> Vec<Vec<f32>> {
+        self.preview_scope_multi(&pattern_key(uuid), points)
     }
 
     /// One oscilloscope trace per channel, per track, while the transport

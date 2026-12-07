@@ -105,7 +105,7 @@ fn open_and_report(file: &Path) -> Option<Session> {
     }
 
     for sample in &c.samples {
-        if let Some(audio) = session.samples.get(&sample.id) {
+        if let Some(audio) = session.samples.get(&sample.uuid) {
             println!(
                 "  sample '{}': {} frames @ {} Hz ({:.2}s)",
                 sample.id,

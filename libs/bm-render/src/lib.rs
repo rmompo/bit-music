@@ -59,9 +59,10 @@ pub fn render_tracks(
 /// every track (and the master mix built from them) ends up at the same,
 /// wider channel count.
 ///
-/// `audio` maps a sample id to its decoded audio; every sample referenced
-/// by the arrangement must be present (guaranteed if the composition was
-/// validated and all its samples were loaded).
+/// `audio` maps a sample **uuid** to its decoded audio (not its display
+/// id — see `bm_format::model`'s identity doc comment); every sample
+/// referenced by the arrangement must be present (guaranteed if the
+/// composition was validated and all its samples were loaded).
 pub fn render_tracks_multi(
     arrangement: &ResolvedArrangement,
     samples: &[Sample],
@@ -70,8 +71,8 @@ pub fn render_tracks_multi(
     channels: u16,
 ) -> Vec<TrackBuffer> {
     let channels = channels.max(1);
-    let samples_by_id: HashMap<&str, &Sample> =
-        samples.iter().map(|s| (s.id.as_str(), s)).collect();
+    let samples_by_uuid: HashMap<&str, &Sample> =
+        samples.iter().map(|s| (s.uuid.as_str(), s)).collect();
     let frames_per_step = seconds_per_step * OUTPUT_SAMPLE_RATE as f64;
 
     arrangement
@@ -84,8 +85,8 @@ pub fn render_tracks_multi(
             for (index, step) in track.steps.iter().enumerate() {
                 let Some(step) = step else { continue };
 
-                let sample = samples_by_id[step.sample_id.as_str()];
-                let source = &audio[&step.sample_id];
+                let sample = samples_by_uuid[step.sample_uuid.as_str()];
+                let source = &audio[&step.sample_uuid];
                 native_channels = native_channels.max(source.channels());
                 let voice = render_voice(sample, source, &step.note, channels);
 
@@ -145,7 +146,7 @@ pub fn render_pattern_multi(
     channels: u16,
 ) -> Option<AudioBuffer> {
     let channels = channels.max(1);
-    let sample = samples.iter().find(|s| s.id == pattern.sample)?;
+    let sample = samples.iter().find(|s| s.uuid == pattern.sample)?;
     let source = audio.get(&pattern.sample)?;
     let frames_per_step = seconds_per_step * OUTPUT_SAMPLE_RATE as f64;
 
@@ -197,11 +198,18 @@ mod tests {
         ] }
     }"#;
 
+    /// `audio` is keyed by sample **uuid**, generated fresh when a `1.0`
+    /// fixture like `SONG` is parsed/migrated — never the literal `"s"`
+    /// written in the JSON (that's `samples[].id`, the display label).
+    fn sample_uuid(composition: &bm_format::Composition, id: &str) -> String {
+        composition.samples.iter().find(|s| s.id == id).unwrap().uuid.clone()
+    }
+
     fn render() -> Vec<TrackBuffer> {
         let composition = parse_composition(SONG).unwrap();
         let arrangement = resolve(&composition);
         let mut audio = HashMap::new();
-        audio.insert("s".to_string(), AudioBuffer::new(vec![0.5; 10], OUTPUT_SAMPLE_RATE));
+        audio.insert(sample_uuid(&composition, "s"), AudioBuffer::new(vec![0.5; 10], OUTPUT_SAMPLE_RATE));
         render_tracks(
             &arrangement,
             &composition.samples,
@@ -243,7 +251,7 @@ mod tests {
         let composition = parse_composition(SONG).unwrap();
         let arrangement = resolve(&composition);
         let mut audio = HashMap::new();
-        audio.insert("s".to_string(), AudioBuffer::new(vec![0.5; 10], OUTPUT_SAMPLE_RATE));
+        audio.insert(sample_uuid(&composition, "s"), AudioBuffer::new(vec![0.5; 10], OUTPUT_SAMPLE_RATE));
         let sps = seconds_per_step(&composition.metadata);
 
         let plain = render_tracks(&arrangement, &composition.samples, &audio, sps);
@@ -261,7 +269,7 @@ mod tests {
         let composition = parse_composition(SONG).unwrap();
         let arrangement = resolve(&composition);
         let mut audio = HashMap::new();
-        audio.insert("s".to_string(), AudioBuffer::new(vec![0.5; 10], OUTPUT_SAMPLE_RATE)); // mono
+        audio.insert(sample_uuid(&composition, "s"), AudioBuffer::new(vec![0.5; 10], OUTPUT_SAMPLE_RATE)); // mono
         let sps = seconds_per_step(&composition.metadata);
 
         let tracks = render_tracks_multi(&arrangement, &composition.samples, &audio, sps, 2);
@@ -277,7 +285,7 @@ mod tests {
         let mut audio = HashMap::new();
         // Stereo source: left is 1.0, right is 0.0, every frame.
         let stereo_data: Vec<f32> = (0..10).flat_map(|_| [1.0, 0.0]).collect();
-        audio.insert("s".to_string(), AudioBuffer::new_multi(stereo_data, OUTPUT_SAMPLE_RATE, 2));
+        audio.insert(sample_uuid(&composition, "s"), AudioBuffer::new_multi(stereo_data, OUTPUT_SAMPLE_RATE, 2));
         let sps = seconds_per_step(&composition.metadata);
 
         let tracks = render_tracks_multi(&arrangement, &composition.samples, &audio, sps, 2);
@@ -290,7 +298,7 @@ mod tests {
         let composition = parse_composition(SONG).unwrap();
         let arrangement = resolve(&composition);
         let mut audio = HashMap::new();
-        audio.insert("s".to_string(), AudioBuffer::new(vec![0.5; 10], OUTPUT_SAMPLE_RATE)); // mono
+        audio.insert(sample_uuid(&composition, "s"), AudioBuffer::new(vec![0.5; 10], OUTPUT_SAMPLE_RATE)); // mono
         let sps = seconds_per_step(&composition.metadata);
 
         // Both of the song's tracks use the same (mono) sample here, but
@@ -325,9 +333,9 @@ mod tests {
         let composition = parse_composition(TWO_TRACKS).unwrap();
         let arrangement = resolve(&composition);
         let mut audio = HashMap::new();
-        audio.insert("m".to_string(), AudioBuffer::new(vec![0.5; 10], OUTPUT_SAMPLE_RATE));
+        audio.insert(sample_uuid(&composition, "m"), AudioBuffer::new(vec![0.5; 10], OUTPUT_SAMPLE_RATE));
         let stereo_data: Vec<f32> = (0..5).flat_map(|_| [1.0, 0.0]).collect();
-        audio.insert("s".to_string(), AudioBuffer::new_multi(stereo_data, OUTPUT_SAMPLE_RATE, 2));
+        audio.insert(sample_uuid(&composition, "s"), AudioBuffer::new_multi(stereo_data, OUTPUT_SAMPLE_RATE, 2));
         let sps = seconds_per_step(&composition.metadata);
 
         let tracks = render_tracks_multi(&arrangement, &composition.samples, &audio, sps, 2);
@@ -362,7 +370,7 @@ mod tests {
     fn render_pattern_multi_with_one_channel_matches_render_pattern() {
         let c = parse_composition(SONG).unwrap();
         let mut audio = HashMap::new();
-        audio.insert("s".to_string(), AudioBuffer::new(vec![0.5; 100], 44100));
+        audio.insert(sample_uuid(&c, "s"), AudioBuffer::new(vec![0.5; 100], 44100));
         let sps = 0.01;
 
         let plain = render_pattern(&c.patterns[0], &c.samples, &audio, sps).unwrap();
@@ -375,7 +383,7 @@ mod tests {
     fn render_pattern_multi_upmixes_a_mono_sample() {
         let c = parse_composition(SONG).unwrap();
         let mut audio = HashMap::new();
-        audio.insert("s".to_string(), AudioBuffer::new(vec![0.5; 100], 44100));
+        audio.insert(sample_uuid(&c, "s"), AudioBuffer::new(vec![0.5; 100], 44100));
         let buf = render_pattern_multi(&c.patterns[0], &c.samples, &audio, 0.01, 2).unwrap();
         assert_eq!(buf.channels(), 2);
         assert!(buf.data.iter().step_by(2).zip(buf.data.iter().skip(1).step_by(2)).all(|(l, r)| l == r));
@@ -385,7 +393,7 @@ mod tests {
     fn a_pattern_renders_on_its_own_and_unknown_samples_give_none() {
         let c = parse_composition(SONG).unwrap();
         let mut audio = HashMap::new();
-        audio.insert("s".to_string(), AudioBuffer::new(vec![0.5; 100], 44100));
+        audio.insert(sample_uuid(&c, "s"), AudioBuffer::new(vec![0.5; 100], 44100));
         let sps = 0.01;
         let buf = render_pattern(&c.patterns[0], &c.samples, &audio, sps).unwrap();
         assert_eq!(buf.sample_rate, OUTPUT_SAMPLE_RATE);

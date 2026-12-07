@@ -5,9 +5,25 @@
 //! - `samples[]`: an audio sample + the note/octave it was recorded at
 //!   (root note/octave), needed to pitch-shift it to other notes.
 //! - `patterns[]`: reusable "chunks" (sample + octave + note sequence).
-//! - `arrangement.tracks[]`: parallel tracks, each chaining `patterns` by id.
+//! - `arrangement.tracks[]`: parallel tracks, each chaining `patterns` by
+//!   uuid.
+//!
+//! **Identity, since format version `1.1`**: `Sample`/`Pattern` each carry
+//! a `uuid`, the real reference used by `Pattern.sample` and
+//! `Track.sequence[]`; `id` is a purely cosmetic display label, free to
+//! rename without touching any reference (unlike `uuid`, which is not
+//! meant to ever change once assigned). A `1.0` file has no `uuid` field;
+//! `bm_format::migrate` fills it in and rewrites every reference the
+//! first time such a file is parsed — see `crate::parse_composition`.
 
 use serde::{Deserialize, Serialize};
+
+/// Generates a fresh random uuid, as a string — the default for a
+/// `Sample`/`Pattern` whose JSON omits `uuid` (a `1.0` file, read before
+/// migration rewrites its references; see `crate::migrate`).
+pub fn new_uuid() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
 
 /// Full composition as deserialized from the input JSON file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,7 +69,14 @@ pub struct KeyValue {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sample {
+    /// Cosmetic display label — free to rename; see `uuid` for the stable
+    /// reference `patterns[].sample` actually uses.
     pub id: String,
+    /// The real, stable reference used by `Pattern.sample`. Not shown to
+    /// the user. Generated once (on first migration from a `1.0` file, or
+    /// when a brand new sample is created) and never changed afterwards.
+    #[serde(default = "new_uuid")]
+    pub uuid: String,
     /// Path to the `.wav`, absolute or relative. If relative (including
     /// just a bare file name, no directory), it is resolved against the
     /// directory of the `.bm1` file itself — see `loader::load_composition`.
@@ -64,14 +87,27 @@ pub struct Sample {
     pub root_note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub root_octave: Option<u8>,
+    /// The color this sample (and the patterns/clips that play it) is
+    /// drawn with in the UI, as `"#RRGGBB"`. Purely cosmetic — nothing
+    /// about audio or resolution depends on it. Optional: if omitted, the
+    /// UI picks one from its own palette (by the sample's position), the
+    /// same as every sample did before this field existed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
-/// A reusable "chunk": a sample (referenced by id) played following a
+/// A reusable "chunk": a sample (referenced by uuid) played following a
 /// sequence of notes (or silences).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pattern {
+    /// Cosmetic display label — free to rename; see `uuid` for the stable
+    /// reference `arrangement.tracks[].sequence` actually uses.
     pub id: String,
-    /// id of a `Sample` in `Composition::samples`.
+    /// The real, stable reference used by `Track.sequence`. Not shown to
+    /// the user. Generated once, like `Sample.uuid`.
+    #[serde(default = "new_uuid")]
+    pub uuid: String,
+    /// uuid of a `Sample` in `Composition::samples`.
     pub sample: String,
     /// Each element is a full note with octave (e.g. "C4", "C#4", "Db3"; the
     /// older "C4#" and "D3b" are still read)
@@ -85,8 +121,10 @@ pub struct Arrangement {
     pub tracks: Vec<Track>,
 }
 
-/// A track that plays in parallel with the others, chaining patterns by id.
-/// `sequence[i] == None` represents a gap (silence) at that position.
+/// A track that plays in parallel with the others, chaining patterns by
+/// uuid. `sequence[i] == None` represents a gap (silence) at that
+/// position. Tracks are not given a uuid of their own: nothing references
+/// a track by id today, so its `id` stays both its label and its key.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Track {
     pub id: String,

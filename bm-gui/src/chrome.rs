@@ -10,14 +10,18 @@ use crate::dialogs::Dialog;
 use crate::i18n::{t, tf};
 use crate::errors::ErrorLog;
 use crate::loader::Loaded;
-use crate::widgets::IconButton;
+use crate::widgets::{icon_label, IconButton};
 use crate::panels::{ERR_COLOR, OK_COLOR};
 use crate::view::STEP_WIDTH_RANGE;
 
 /// What the user asked for through the menu.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct MenuActions {
+    pub new: bool,
     pub open: bool,
+    pub save: bool,
+    pub save_as: bool,
+    pub close: bool,
     pub quit: bool,
     /// Tools > Export > WAV.
     pub export_wav: bool,
@@ -33,35 +37,84 @@ pub struct MenuActions {
 /// says whether there is a composition with audio to export to WAV;
 /// `can_package` says whether there is a composition to bundle into a
 /// `.bmz` (true whenever one is open, even with missing samples: packaging
-/// only copies files, it does not need decoded audio).
-pub fn menu_bar(ui: &mut egui::Ui, recent: &[&str], can_export: bool, can_package: bool) -> MenuActions {
+/// only copies files, it does not need decoded audio); `can_save` says
+/// whether Save/Save As make sense for what is open (a composition loaded
+/// straight from a `.bm1`, not from inside a `.bmz` package — see
+/// `PlayerApp::can_save`); `has_composition` says whether Close applies (any
+/// composition open at all, regardless of where it came from).
+pub fn menu_bar(
+    ui: &mut egui::Ui,
+    recent: &[&str],
+    can_export: bool,
+    can_package: bool,
+    can_save: bool,
+    has_composition: bool,
+) -> MenuActions {
     let mut actions = MenuActions::default();
     egui::MenuBar::new().ui(ui, |ui| {
         ui.menu_button(t("menu.file"), |ui| {
-            if ui.button(t("menu.open")).clicked() {
+            if ui.button(icon_label(regular::FILE, t("menu.new"))).clicked() {
+                actions.new = true;
+                ui.close();
+            }
+            if ui.button(icon_label(regular::FOLDER_OPEN, t("menu.open"))).clicked() {
                 actions.open = true;
                 ui.close();
             }
             ui.add_enabled_ui(!recent.is_empty(), |ui| {
-                ui.menu_button(t("menu.open_recent"), |ui| {
+                ui.menu_button(icon_label(regular::FILES, t("menu.open_recent")), |ui| {
                     for path in recent {
-                        if ui.button(*path).clicked() {
+                        // The same icon the app's own file association uses
+                        // for each kind, so the entry hints at what it is.
+                        let icon = if path.to_lowercase().ends_with(".bmz") {
+                            regular::FILE_ZIP
+                        } else {
+                            regular::FILE_AUDIO
+                        };
+                        if ui.button(icon_label(icon, path)).clicked() {
                             actions.open_path = Some(PathBuf::from(path));
                             ui.close();
                         }
                     }
                 });
             });
-            ui.menu_button(t("menu.export"), |ui| {
+            ui.separator();
+            if ui
+                .add_enabled(can_save, egui::Button::new(icon_label(regular::FLOPPY_DISK, t("menu.save"))))
+                .clicked()
+            {
+                actions.save = true;
+                ui.close();
+            }
+            if ui
+                .add_enabled(can_save, egui::Button::new(icon_label(regular::FLOPPY_DISK, t("menu.save_as"))))
+                .clicked()
+            {
+                actions.save_as = true;
+                ui.close();
+            }
+            ui.separator();
+            if ui
+                .add_enabled(has_composition, egui::Button::new(icon_label(regular::FILE_X, t("menu.close"))))
+                .clicked()
+            {
+                actions.close = true;
+                ui.close();
+            }
+            ui.separator();
+            ui.menu_button(icon_label(regular::SHARE_NETWORK, t("menu.export")), |ui| {
                 if ui
-                    .add_enabled(can_export, egui::Button::new(t("menu.export_wav")))
+                    .add_enabled(can_export, egui::Button::new(icon_label(regular::FILE_AUDIO, t("menu.export_wav"))))
                     .clicked()
                 {
                     actions.export_wav = true;
                     ui.close();
                 }
                 if ui
-                    .add_enabled(can_package, egui::Button::new(t("menu.export_package")))
+                    .add_enabled(
+                        can_package,
+                        egui::Button::new(icon_label(regular::FILE_ZIP, t("menu.export_package"))),
+                    )
                     .clicked()
                 {
                     actions.export_package = true;
@@ -69,23 +122,23 @@ pub fn menu_bar(ui: &mut egui::Ui, recent: &[&str], can_export: bool, can_packag
                 }
             });
             ui.separator();
-            if ui.button(t("menu.quit")).clicked() {
+            if ui.button(icon_label(regular::X, t("menu.quit"))).clicked() {
                 actions.quit = true;
                 ui.close();
             }
         });
         ui.menu_button(t("menu.tools"), |ui| {
-            if ui.button(t("menu.settings")).clicked() {
+            if ui.button(icon_label(regular::GEAR, t("menu.settings"))).clicked() {
                 actions.dialog = Some(Dialog::Settings);
                 ui.close();
             }
         });
         ui.menu_button(t("menu.help"), |ui| {
-            if ui.button(t("menu.libraries")).clicked() {
+            if ui.button(icon_label(regular::PACKAGE, t("menu.libraries"))).clicked() {
                 actions.dialog = Some(Dialog::Libraries);
                 ui.close();
             }
-            if ui.button(t("menu.about")).clicked() {
+            if ui.button(icon_label(regular::INFO, t("menu.about"))).clicked() {
                 actions.dialog = Some(Dialog::About);
                 ui.close();
             }
@@ -315,7 +368,7 @@ mod tests {
     #[test]
     fn menu_bar_reports_no_action_when_nothing_is_clicked() {
         let mut actions = None;
-        egui::__run_test_ui(|ui| actions = Some(menu_bar(ui, &["/a/song.bm1"], true, true)));
+        egui::__run_test_ui(|ui| actions = Some(menu_bar(ui, &["/a/song.bm1"], true, true, true, true)));
         assert_eq!(actions, Some(MenuActions::default()));
     }
 }

@@ -18,24 +18,25 @@ Build with the scripts in [`scripts/`](scripts/) (for example
 
 ## Components
 
-### [`player/`](player/)
+### [`bm/`](bm/)
 Command-line player, built as the `bm` executable. `bm play song.bm1` plays a
 composition (`--non-stop` loops it), `bm export song.bm1 --wav` renders it to a
 `.wav`, and `bm check-integrity`, `check-samples` and `check` validate it.
 `bm version` and `bm help` describe the tool. Written in Rust, compiles to a
-native executable (Windows and Linux). See [`player/specs/`](player/specs/) for
+native executable (Windows and Linux). See [`bm/specs/`](bm/specs/) for
 implementation details.
 
-### [`gui-player/`](gui-player/)
-Player with a graphical interface (egui/eframe, Windows and Linux), built as the `bm-gui` executable. It opens a
-composition and shows its metadata, its samples (each can be auditioned) and patterns (with a step grid
-for each pattern) and the arrangement with per-track mute, and plays it with a
-transport ribbon and a cursor. Exporting to WAV from the interface is still to
-come. See [`gui-player/specs/`](gui-player/specs/).
-
-### [`gui-editor/`](gui-editor/)
-Editor for creating and modifying compositions without hand-writing the
-JSON: the gui-player with editing on top. *(Not implemented yet.)*
+### [`bm-gui/`](bm-gui/)
+Graphical player (egui/eframe, Windows and Linux), built as the `bm-gui`
+executable: the same shared libraries as `bm`, with a window on top. It opens
+a composition and shows its metadata, its samples (each can be auditioned)
+and patterns (with a step grid for each pattern) and the arrangement with
+per-track mute, and plays it with a transport ribbon and a cursor. It is now
+also gaining the ability to *edit* a composition, directly in this same
+application — an earlier plan called that a separate `gui-editor` app, but
+that idea was dropped in favor of adding editing straight into `bm-gui`.
+See [`bm-gui/specs/editing.md`](bm-gui/specs/editing.md) for that roadmap,
+and [`bm-gui/specs/`](bm-gui/specs/) generally for implementation details.
 
 ### [`tools/`](tools/)
 Development tools. `gen-demo-samples` generates the demo audio from code.

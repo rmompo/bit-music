@@ -31,7 +31,9 @@ const FALLBACK_COLUMN_STEPS: usize = 4;
 /// An already-resolved step: which sample plays and at what note.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedStep {
-    pub sample_id: String,
+    /// Uuid of the sample that plays (not its display id — see
+    /// `bm_format::model`'s identity doc comment).
+    pub sample_uuid: String,
     pub note: Note,
 }
 
@@ -47,7 +49,10 @@ pub struct Column {
 /// A pattern placed on a track: what a UI draws as one block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Clip {
-    pub pattern_id: String,
+    /// Uuid of the pattern this clip plays (not its display id — a caller
+    /// that wants to show a label looks the pattern up by this uuid and
+    /// reads its own `id`).
+    pub pattern_uuid: String,
     /// Index of the column the clip sits in.
     pub column: usize,
     /// First step of the clip on the global timeline.
@@ -83,10 +88,12 @@ pub struct ResolvedArrangement {
 /// every note and reference is valid — `bm_format::validate::validate` must
 /// have succeeded beforehand).
 pub fn resolve(composition: &Composition) -> ResolvedArrangement {
+    // Keyed by uuid: `track.sequence[]` and `pattern.sample` hold uuids,
+    // not ids (see `bm_format::model`'s identity doc comment).
     let patterns: HashMap<&str, &Pattern> = composition
         .patterns
         .iter()
-        .map(|p| (p.id.as_str(), p))
+        .map(|p| (p.uuid.as_str(), p))
         .collect();
     let tracks = &composition.arrangement.tracks;
 
@@ -150,9 +157,9 @@ fn compute_column_lengths(
         }
         for (col, slot_len) in column_len.iter_mut().enumerate() {
             let slot = &track.sequence[col % track.sequence.len()];
-            if let Some(pattern_id) = slot {
+            if let Some(pattern_uuid) = slot {
                 // The reference was already validated in `validate::validate`.
-                let pattern_len = patterns[pattern_id.as_str()].steps.len();
+                let pattern_len = patterns[pattern_uuid.as_str()].steps.len();
                 *slot_len = (*slot_len).max(pattern_len);
             }
         }
@@ -187,10 +194,10 @@ fn resolve_track(
     for (col, column) in columns.iter().enumerate() {
         let slot = &track.sequence[col % track.sequence.len()];
         match slot {
-            Some(pattern_id) => {
-                let pattern = patterns[pattern_id.as_str()];
+            Some(pattern_uuid) => {
+                let pattern = patterns[pattern_uuid.as_str()];
                 clips.push(Clip {
-                    pattern_id: pattern_id.clone(),
+                    pattern_uuid: pattern_uuid.clone(),
                     column: col,
                     start_step: column.start_step,
                     len_steps: pattern.steps.len(),
@@ -202,7 +209,7 @@ fn resolve_track(
                         .get(i)
                         .and_then(|s| s.as_ref())
                         .map(|raw_note| ResolvedStep {
-                            sample_id: pattern.sample.clone(),
+                            sample_uuid: pattern.sample.clone(),
                             // The note was already validated by bm-format.
                             note: note::parse_note(raw_note).expect("note already validated"),
                         });
@@ -221,9 +228,15 @@ mod tests {
     use super::*;
     use bm_format::model::{Arrangement, Sample};
 
+    // Test fixtures build patterns/tracks that reference each other by
+    // uuid, as the real pipeline does since the 1.1 identity migration
+    // (`bm_format::migrate`). For readability here, each fixture's uuid is
+    // simply its own id string, so `pattern("short", "kick", ...)` and
+    // `sample("kick")` still read the same as before the rename.
     fn pattern(id: &str, sample: &str, steps: &[Option<&str>]) -> Pattern {
         Pattern {
             id: id.to_string(),
+            uuid: id.to_string(),
             sample: sample.to_string(),
             steps: steps.iter().map(|s| s.map(str::to_string)).collect(),
         }
@@ -239,9 +252,11 @@ mod tests {
     fn sample(id: &str) -> Sample {
         Sample {
             id: id.to_string(),
+            uuid: id.to_string(),
             file: format!("{id}.wav"),
             root_note: Some("C".to_string()),
             root_octave: Some(4),
+            color: None,
         }
     }
 

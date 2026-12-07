@@ -35,8 +35,9 @@ pub struct Session {
     /// The resolved arrangement (grid, clips, per-step notes).
     pub timeline: ResolvedArrangement,
     pub seconds_per_step: f64,
-    /// Decoded samples, by sample id, each at its own real channel count
-    /// (not downmixed).
+    /// Decoded samples, by sample **uuid** (not its display id — see
+    /// `bm_format::model`'s identity doc comment), each at its own real
+    /// channel count (not downmixed).
     pub samples: HashMap<String, AudioBuffer>,
     /// One rendered buffer per track, in arrangement order, every one at
     /// [`channels`](Self::channels) channels.
@@ -86,7 +87,7 @@ pub fn open_project(project: Project) -> Result<Session, SessionError> {
             },
         }
         .map_err(|source| SessionError::Sample { sample_id: sample.id.clone(), source })?;
-        samples.insert(sample.id.clone(), audio);
+        samples.insert(sample.uuid.clone(), audio);
     }
 
     let channels = samples.values().map(AudioBuffer::channels).max().unwrap_or(1);
@@ -113,6 +114,13 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demos/songs/song1.bm1")
     }
 
+    /// `session.samples` is keyed by sample **uuid**, generated fresh when
+    /// the demo (still a `1.0` file on disk) is migrated on load — never
+    /// the literal display id (e.g. `"sax"`).
+    fn sample_uuid(session: &Session, id: &str) -> String {
+        session.project.composition.samples.iter().find(|s| s.id == id).unwrap().uuid.clone()
+    }
+
     #[test]
     fn opens_the_demo_song_end_to_end() {
         let session = open(&demo()).expect("demo song should open");
@@ -123,7 +131,7 @@ mod tests {
         // The demo's sax sample is genuinely stereo, so the whole session
         // mixes at 2 channels: every track and the master follow it.
         assert_eq!(session.channels, 2);
-        assert!(session.samples["sax"].channels() >= 2);
+        assert!(session.samples[&sample_uuid(&session, "sax")].channels() >= 2);
         for track in &session.tracks {
             assert_eq!(track.audio.channels(), 2);
         }
@@ -154,7 +162,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
 
         assert_eq!(session.channels, 1);
-        assert_eq!(session.samples["blip"].channels(), 1);
+        assert_eq!(session.samples[&sample_uuid(&session, "blip")].channels(), 1);
         for track in &session.tracks {
             assert_eq!(track.audio.channels(), 1);
         }

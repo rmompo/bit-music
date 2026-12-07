@@ -18,8 +18,12 @@ const FALLBACK_ROOT_OCTAVE: u8 = 4;
 /// distinct from `bm`'s own tool version (`env!("CARGO_PKG_VERSION")`,
 /// printed by `bm version`). `metadata.version` in a loaded composition
 /// must be one of these, or it is rejected: this is what makes `version` a
-/// real compatibility guard instead of decorative metadata.
-pub const SUPPORTED_FORMAT_VERSIONS: [&str; 1] = ["1.0"];
+/// real compatibility guard instead of decorative metadata. `1.0` is
+/// always transparently upgraded to `1.1` by `crate::parse_composition`
+/// before validation ever sees it (see `crate::migrate`), so by the time
+/// `validate` runs, `"1.0"` only ever appears here as "still an accepted
+/// version to read", never as what a composition stays at.
+pub const SUPPORTED_FORMAT_VERSIONS: [&str; 2] = ["1.0", "1.1"];
 
 #[derive(Debug, Error)]
 pub enum ValidationError {
@@ -35,13 +39,13 @@ pub enum ValidationError {
         source: NoteParseError,
     },
 
-    #[error("track '{track_id}': reference to unknown pattern '{pattern_id}'")]
-    UnknownPatternReference { track_id: String, pattern_id: String },
+    #[error("track '{track_id}': reference to unknown pattern uuid '{pattern_uuid}'")]
+    UnknownPatternReference { track_id: String, pattern_uuid: String },
 
-    #[error("pattern '{pattern_id}': reference to unknown sample '{sample_id}'")]
+    #[error("pattern '{pattern_id}': reference to unknown sample uuid '{sample_uuid}'")]
     UnknownSampleReference {
         pattern_id: String,
-        sample_id: String,
+        sample_uuid: String,
     },
 
     #[error("sample '{id}': invalid rootNote '{note}'")]
@@ -49,6 +53,9 @@ pub enum ValidationError {
 
     #[error("sample '{id}': rootOctave out of range (0-8), got {octave}")]
     RootOctaveOutOfRange { id: String, octave: u8 },
+
+    #[error("sample '{id}': invalid color '{color}' (must be '#RRGGBB')")]
+    InvalidColor { id: String, color: String },
 
     #[error("metadata.others['{DEFAULT_ROOT_NOTE_KEY}'] is invalid: '{0}'")]
     InvalidDefaultRootNote(String),
@@ -77,14 +84,11 @@ pub enum ValidationError {
     #[error("two tracks share the same id '{id}'")]
     DuplicateTrackId { id: String },
 
-    #[error("the composition has no samples")]
-    NoSamples,
+    #[error("two samples share the same uuid '{uuid}'")]
+    DuplicateSampleUuid { uuid: String },
 
-    #[error("the composition has no patterns")]
-    NoPatterns,
-
-    #[error("the arrangement has no tracks")]
-    NoTracks,
+    #[error("two patterns share the same uuid '{uuid}'")]
+    DuplicatePatternUuid { uuid: String },
 }
 
 /// Resolves the default `rootNote`/`rootOctave` for samples that don't
@@ -137,6 +141,16 @@ fn find_other<'a>(metadata: &'a Metadata, key: &str) -> Option<&'a str> {
         .map(|kv| kv.value.as_str())
 }
 
+/// Whether `s` is `"#RRGGBB"`: a `#` followed by exactly 6 hex digits.
+/// This crate has no notion of a color type of its own (no UI dependency
+/// here) — it only needs to confirm the stored string is well-formed; the
+/// UI is what actually interprets it as a color.
+fn is_valid_hex_color(s: &str) -> bool {
+    s.len() == 7
+        && s.starts_with('#')
+        && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
 pub fn validate(composition: &Composition) -> Result<(), ValidationError> {
     if !SUPPORTED_FORMAT_VERSIONS.contains(&composition.metadata.version.as_str()) {
         return Err(ValidationError::UnsupportedFormatVersion {
@@ -149,21 +163,21 @@ pub fn validate(composition: &Composition) -> Result<(), ValidationError> {
     if composition.metadata.steps_per_beat == 0 {
         return Err(ValidationError::InvalidStepsPerBeat);
     }
-    if composition.samples.is_empty() {
-        return Err(ValidationError::NoSamples);
-    }
-    if composition.patterns.is_empty() {
-        return Err(ValidationError::NoPatterns);
-    }
-    if composition.arrangement.tracks.is_empty() {
-        return Err(ValidationError::NoTracks);
-    }
+    // An empty composition (no samples/patterns/tracks yet) is a valid,
+    // structurally sound starting point — e.g. a freshly created one, not
+    // yet filled in — so this is intentionally not an error.
 
     let mut sample_ids: HashSet<&str> = HashSet::new();
+    let mut sample_uuids: HashSet<&str> = HashSet::new();
     for sample in &composition.samples {
         if !sample_ids.insert(sample.id.as_str()) {
             return Err(ValidationError::DuplicateSampleId {
                 id: sample.id.clone(),
+            });
+        }
+        if !sample_uuids.insert(sample.uuid.as_str()) {
+            return Err(ValidationError::DuplicateSampleUuid {
+                uuid: sample.uuid.clone(),
             });
         }
 
@@ -184,20 +198,35 @@ pub fn validate(composition: &Composition) -> Result<(), ValidationError> {
                 });
             }
         }
+
+        if let Some(color) = &sample.color {
+            if !is_valid_hex_color(color) {
+                return Err(ValidationError::InvalidColor {
+                    id: sample.id.clone(),
+                    color: color.clone(),
+                });
+            }
+        }
     }
 
     let mut pattern_ids: HashSet<&str> = HashSet::new();
+    let mut pattern_uuids: HashSet<&str> = HashSet::new();
     for pattern in &composition.patterns {
         if !pattern_ids.insert(pattern.id.as_str()) {
             return Err(ValidationError::DuplicatePatternId {
                 id: pattern.id.clone(),
             });
         }
+        if !pattern_uuids.insert(pattern.uuid.as_str()) {
+            return Err(ValidationError::DuplicatePatternUuid {
+                uuid: pattern.uuid.clone(),
+            });
+        }
 
-        if !sample_ids.contains(pattern.sample.as_str()) {
+        if !sample_uuids.contains(pattern.sample.as_str()) {
             return Err(ValidationError::UnknownSampleReference {
                 pattern_id: pattern.id.clone(),
-                sample_id: pattern.sample.clone(),
+                sample_uuid: pattern.sample.clone(),
             });
         }
 
@@ -230,14 +259,12 @@ pub fn validate(composition: &Composition) -> Result<(), ValidationError> {
             });
         }
 
-        for slot in &track.sequence {
-            if let Some(pattern_id) = slot {
-                if !pattern_ids.contains(pattern_id.as_str()) {
-                    return Err(ValidationError::UnknownPatternReference {
-                        track_id: track.id.clone(),
-                        pattern_id: pattern_id.clone(),
-                    });
-                }
+        for slot in track.sequence.iter().flatten() {
+            if !pattern_uuids.contains(slot.as_str()) {
+                return Err(ValidationError::UnknownPatternReference {
+                    track_id: track.id.clone(),
+                    pattern_uuid: slot.clone(),
+                });
             }
         }
     }
@@ -261,19 +288,22 @@ mod tests {
             },
             samples: vec![Sample {
                 id: "s".to_string(),
+                uuid: "su".to_string(),
                 file: "s.wav".to_string(),
                 root_note: Some("C".to_string()),
                 root_octave: Some(4),
+                color: None,
             }],
             patterns: vec![Pattern {
                 id: "p".to_string(),
-                sample: "s".to_string(),
+                uuid: "pu".to_string(),
+                sample: "su".to_string(),
                 steps: vec![Some("C4".to_string()), None, None, None],
             }],
             arrangement: Arrangement {
                 tracks: vec![Track {
                     id: "t".to_string(),
-                    sequence: vec![Some("p".to_string())],
+                    sequence: vec![Some("pu".to_string())],
                 }],
             },
         }
@@ -291,5 +321,34 @@ mod tests {
             err,
             ValidationError::UnsupportedFormatVersion { found } if found == "2.0"
         ));
+    }
+
+    #[test]
+    fn an_empty_composition_is_a_valid_starting_point() {
+        // No samples, no patterns, no tracks: e.g. a freshly created
+        // composition, not yet filled in. Structurally sound metadata is
+        // still required (version, bpm, stepsPerBeat).
+        let mut empty = valid_composition("1.0");
+        empty.samples.clear();
+        empty.patterns.clear();
+        empty.arrangement.tracks.clear();
+        assert!(validate(&empty).is_ok());
+    }
+
+    #[test]
+    fn accepts_a_well_formed_sample_color() {
+        let mut c = valid_composition("1.0");
+        c.samples[0].color = Some("#1A2B3C".to_string());
+        assert!(validate(&c).is_ok());
+    }
+
+    #[test]
+    fn rejects_a_malformed_sample_color() {
+        for bad in ["1A2B3C", "#1A2B3", "#GGGGGG", "#1a2b3c4"] {
+            let mut c = valid_composition("1.0");
+            c.samples[0].color = Some(bad.to_string());
+            let err = validate(&c).unwrap_err();
+            assert!(matches!(err, ValidationError::InvalidColor { .. }), "{bad:?} should be rejected");
+        }
     }
 }

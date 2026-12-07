@@ -1,8 +1,10 @@
 # bit-music composition format
 
 This document is the **shared contract** between every component of the
-project: `player` reads and plays it, `gui-editor` writes it, `gui-player`
-reads it. Any change here affects all of them.
+project: `bm` reads and plays it, `bm-gui` reads it and plays it too, and
+is gaining the ability to write it (see
+[`bm-gui/specs/editing.md`](../bm-gui/specs/editing.md)). Any change here
+affects all of them.
 
 ## File and extension
 
@@ -35,10 +37,37 @@ The content is JSON, but the file extension is **`.bm1`** (e.g.
 
 ### Supported format versions
 
-The tools currently accept format version **`1.0`**. A composition whose
-`metadata.version` is anything else is rejected instead of being read with
-the wrong assumptions. `bm version` prints the tool version and the supported
-format versions.
+The tools currently accept format versions **`1.0`** and **`1.1`**. A
+composition whose `metadata.version` is anything else is rejected instead
+of being read with the wrong assumptions. `bm version` prints the tool
+version and the supported format versions.
+
+`1.0` is transparently upgraded to `1.1` the moment it is read (see
+[Identity: `uuid` vs. `id`](#identity-uuid-vs-id) below) — nothing needs to
+touch an old file by hand, and nothing valid in `1.0` stops being valid.
+Saving a composition that went through this upgrade writes it back out as
+`1.1`; there is no downgrade path.
+
+## Identity: `uuid` vs `id`
+
+Since format version `1.1`, `samples[]` and `patterns[]` each carry two
+separate identifiers that used to be the same field:
+
+- **`uuid`**: the real, stable reference — what `patterns[].sample` and
+  `arrangement.tracks[].sequence[]` actually point to. Assigned once
+  (generated when a sample/pattern is created, or by the `1.0` → `1.1`
+  upgrade for an older file) and never meant to change afterwards.
+- **`id`**: a purely cosmetic display label. Free to rename at any time —
+  since nothing references a sample or pattern by `id` any more, renaming
+  one never breaks anything that uses it. Still required to be unique
+  within its own list, for the user's own sanity, even though nothing
+  internally depends on that uniqueness.
+
+A `1.0` file has no `uuid` field: reading one generates a fresh uuid per
+sample/pattern and rewrites `patterns[].sample` /
+`arrangement.tracks[].sequence[]` from the old `id` strings to the new
+uuids, the same way validation or any other read-time step works —
+invisibly, every time such a file is opened.
 
 ## `samples[]`
 
@@ -49,10 +78,12 @@ pitch-shift when playing it at any other note).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `id` | string | yes | unique identifier, referenced from `patterns[].sample` |
+| `id` | string | yes | cosmetic display label, unique within `samples[]` |
+| `uuid` | string | no (`1.1` default: generated) | the real reference, used by `patterns[].sample`. See [Identity](#identity-uuid-vs-id) |
 | `file` | string | yes | path to the audio file (`.wav`), absolute or relative (see [Sample path resolution](#sample-path-resolution)) |
 | `rootNote` | string | no | note the sample is recorded at. Format: `<letter A-G><optional accidental # or b>`, e.g. `"C"`, `"C#"`, `"Eb"`. If omitted, resolved from the default (see below) |
 | `rootOctave` | integer 0-8 | no | octave it's recorded at. If omitted, resolved from the default |
+| `color` | string | no | `"#RRGGBB"`, the color this sample (and the patterns/clips that play it) is drawn with in the UI. Purely cosmetic — nothing about audio or resolution depends on it. If omitted, the UI assigns one from its own palette, by the sample's position |
 
 ### Sample path resolution
 
@@ -81,13 +112,14 @@ convention: no transposition = C at the center octave).
 
 ## `patterns[]`
 
-A reusable "chunk": a `sample` (referenced by id) played following a
+A reusable "chunk": a `sample` (referenced by uuid) played following a
 sequence of notes or silences.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `id` | string | yes | unique identifier, referenced from `arrangement.tracks[].sequence` |
-| `sample` | string | yes | id of an element in `samples[]` |
+| `id` | string | yes | cosmetic display label, unique within `patterns[]` |
+| `uuid` | string | no (`1.1` default: generated) | the real reference, used by `arrangement.tracks[].sequence`. See [Identity](#identity-uuid-vs-id) |
+| `sample` | string | yes | **uuid** of an element in `samples[]` |
 | `steps` | array of (string \| `null`) | yes | note sequence. Length **must be a multiple of 4** |
 
 Each element of `steps` is:
@@ -132,7 +164,9 @@ of the format independent of the `stepsPerBeat` value.
 ## `arrangement.tracks[]`
 
 The tracks that play **in parallel** with each other, each chaining
-`patterns` by id over time.
+`patterns` by uuid over time. Tracks are not given a `uuid` of their own
+(nothing references a track by id), so `id` stays both a track's label and
+its key.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -141,7 +175,7 @@ The tracks that play **in parallel** with each other, each chaining
 
 Each element of `sequence` is:
 - `null` → gap/silence at that position (column)
-- the `id` of an element in `patterns[]`
+- the **uuid** of an element in `patterns[]`
 
 A `sequence` may be empty: that is a silent track, and it does not define any
 column of the grid.
@@ -172,15 +206,19 @@ A composition is accepted only if all of these hold (the checks are in
 
 - `metadata.version` is a supported format version, `metadata.bpm > 0` and
   `metadata.stepsPerBeat > 0`.
-- `samples`, `patterns` and `arrangement.tracks` are each non-empty.
-- Ids are unique within their own list (samples, patterns, tracks).
-- Every `patterns[].sample` names an existing sample, and every non-`null`
-  `sequence` element names an existing pattern.
+- `samples`, `patterns` and `arrangement.tracks` may each be empty (e.g. a
+  freshly created composition, not yet filled in).
+- Ids are unique within their own list (samples, patterns, tracks), and so
+  are uuids (within samples, and within patterns).
+- Every `patterns[].sample` names an existing sample **uuid**, and every
+  non-`null` `sequence` element names an existing pattern **uuid**.
 - Every `steps` list has a length that is a multiple of 4, and every
   non-`null` element is a valid full note (octave 0-8).
 - `rootNote` (when present) is a valid note name and `rootOctave` (when
   present) is 0-8; the same goes for `sampleDefaultNote` and
   `sampleDefaultOctave` in `metadata.others`.
+- `color` (when present) is exactly `"#RRGGBB"` (a `#` followed by 6 hex
+  digits).
 
 Malformed JSON (a missing required field, a wrong type) is reported
 separately, as a shape error, before these rules are checked. `bm

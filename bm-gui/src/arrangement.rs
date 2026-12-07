@@ -116,7 +116,7 @@ pub fn show(
             let max_rows = t
                 .clips
                 .iter()
-                .filter_map(|c| view.grids.get(&c.pattern_id))
+                .filter_map(|c| view.grids.get(&c.pattern_uuid))
                 .map(|g| g.chromatic.len())
                 .max()
                 .unwrap_or(0);
@@ -223,7 +223,7 @@ pub fn show(
                         Pos2::new(x_of(clip.start_step), y + BLOCK_INSET),
                         Vec2::new(clip.len_steps as f32 * sw, row_height - 2.0 * BLOCK_INSET),
                     );
-                    let base = view.pattern_color(l, &clip.pattern_id);
+                    let base = view.pattern_color(l, &clip.pattern_uuid);
                     let strength = match (muted, clip.is_repeat) {
                         (true, _) => CLIP_OPACITY_MUTED,
                         (false, true) => CLIP_OPACITY_LOOP,
@@ -232,7 +232,7 @@ pub fn show(
                     painter.rect_filled(block, 0.0, base.gamma_multiply(strength));
                     painter.rect_stroke(block, 0.0, Stroke::new(1.0, base), StrokeKind::Inside);
 
-                    if let Some(g) = view.grids.get(&clip.pattern_id) {
+                    if let Some(g) = view.grids.get(&clip.pattern_uuid) {
                         let notes_area = Rect::from_min_max(
                             Pos2::new(block.min.x + 3.0, block.min.y + BLOCK_LABEL_HEIGHT),
                             Pos2::new(block.max.x - 3.0, block.max.y - BLOCK_BOTTOM_PAD),
@@ -251,27 +251,30 @@ pub fn show(
                         );
                     }
 
+                    // The clip carries the pattern's uuid; what is drawn or
+                    // hovered must show its display id instead.
+                    let pattern_label = l.pattern_label(&clip.pattern_uuid);
                     let label = if clip.is_repeat {
-                        tf("clip.loop", &[("pattern", &clip.pattern_id)])
+                        tf("clip.loop", &[("pattern", pattern_label)])
                     } else {
-                        clip.pattern_id.clone()
+                        pattern_label.to_string()
                     };
                     painter
                         .with_clip_rect(block.intersect(painter.clip_rect()))
                         .text(block.min + Vec2::new(4.0, 2.0), Align2::LEFT_TOP, label, FontId::proportional(11.0), Color32::WHITE);
 
-                    if view.selected_pattern.as_deref() == Some(clip.pattern_id.as_str()) {
+                    if view.selected_pattern.as_deref() == Some(clip.pattern_uuid.as_str()) {
                         painter.rect_stroke(block, 0.0, Stroke::new(2.0, brighten(base, 0.6)), StrokeKind::Inside);
                     }
 
                     let response = ui.interact(block, ui.id().with(("clip", ti, clip.column)), Sense::click());
                     if response.clicked() {
-                        clicked = Some(clip.pattern_id.clone());
+                        clicked = Some(clip.pattern_uuid.clone());
                     }
                     response.on_hover_text(tf(
                         "clip.hover",
                         &[
-                            ("pattern", &clip.pattern_id),
+                            ("pattern", pattern_label),
                             ("steps", &clip.len_steps.to_string()),
                             ("repeat", if clip.is_repeat { t("clip.repeated") } else { "" }),
                         ],
@@ -356,7 +359,7 @@ pub fn show(
                     let track_color = track
                         .clips
                         .first()
-                        .map(|c| view.pattern_color(l, &c.pattern_id))
+                        .map(|c| view.pattern_color(l, &c.pattern_uuid))
                         .unwrap_or(Color32::GRAY);
                     ui.painter().rect_filled(swatch, 2.0, track_color);
 
@@ -441,8 +444,19 @@ pub fn show(
             let corner = Rect::from_min_size(Pos2::new(x_pin, y_pin), Vec2::new(LEFT_WIDTH, RULER_HEIGHT));
             painter.rect_filled(corner, 0.0, visuals.panel_fill);
             painter.line_segment([corner.left_bottom(), corner.right_bottom()], strong_line);
-            painter.text(
+            // The icon stays at full strength and the label dimmed, same
+            // as every other icon+label pair in the properties panel —
+            // two separate painter calls since this is painted directly,
+            // not through a RichText that could weaken only part of itself.
+            let icon_rect = painter.text(
                 corner.left_center() + Vec2::new(8.0, 0.0),
+                Align2::LEFT_CENTER,
+                regular::STAIRS,
+                FontId::proportional(11.0),
+                text_color,
+            );
+            painter.text(
+                icon_rect.right_center() + Vec2::new(4.0, 0.0),
                 Align2::LEFT_CENTER,
                 t("tracks.corner"),
                 FontId::proportional(11.0),
@@ -453,8 +467,8 @@ pub fn show(
     if follow_to.is_some() {
         view.scroll_to = follow_to;
     }
-    if let Some(id) = clicked {
-        view.select(Selection::Pattern(id));
+    if let Some(uuid) = clicked {
+        view.select(Selection::Pattern(uuid));
     }
 }
 
@@ -491,7 +505,8 @@ mod tests {
             egui::__run_test_ui(|ui| show(ui, &l, &mut view, None, false, &[]));
         }
         view.muted[0] = true;
-        view.select(Selection::Pattern("kickA".into()));
+        let kick_a = l.project.composition.patterns.iter().find(|p| p.id == "kickA").unwrap().uuid.clone();
+        view.select(Selection::Pattern(kick_a));
         // with a playback cursor inside, at the end, and past the end
         for t in [0.0, 1.3, 2.5, 6.0] {
             // Two channels per track, to exercise the multi-channel path too.
@@ -559,7 +574,7 @@ mod tests {
                 let max_rows = t
                     .clips
                     .iter()
-                    .filter_map(|c| view.grids.get(&c.pattern_id))
+                    .filter_map(|c| view.grids.get(&c.pattern_uuid))
                     .map(|g| g.chromatic.len())
                     .max()
                     .unwrap_or(0);

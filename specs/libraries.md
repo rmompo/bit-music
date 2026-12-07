@@ -1,8 +1,10 @@
 # bit-music shared libraries
 
 Everything that can be common to more than one component (`bm` CLI,
-`gui-player`, `gui-editor`) lives in a library with a single responsibility,
-instead of inside an application. Applications only orchestrate and present.
+`bm-gui`, gaining editing capability of its own — see
+[`bm-gui/specs/editing.md`](../bm-gui/specs/editing.md)) lives in a
+library with a single responsibility, instead of inside an application.
+Applications only orchestrate and present.
 
 Status: **implemented**. The libraries live in `libs/` under a Cargo
 workspace at the repository root; the linker config for Windows
@@ -11,19 +13,19 @@ cross-compilation is the root `.cargo/config.toml`; build scripts are in
 
 ```
 bit-music/
-  Cargo.toml            workspace (members: libs/*, tools/*, player, gui-player)
-  .cargo/config.toml    mingw linker for x86_64-pc-windows-gnu
-  scripts/              build-windows.sh / build-linux.sh / build-all.sh [package]
-  libs/                 bm-dsp bm-format bm-wav bm-timeline bm-project
-                        bm-render bm-playback bm-session
-  tools/                development tools (gen-demo-samples)
-  player/               the `bm` CLI
-  gui-player/           the graphical player (egui/eframe)
+  Cargo.toml             workspace (members: libs/*, tools/*, bm, bm-gui)
+  .cargo/config.toml     mingw linker for x86_64-pc-windows-gnu
+  scripts/               build-windows.sh / build-linux.sh / build-all.sh [package]
+  libs/                  bm-dsp bm-format bm-wav bm-timeline bm-project
+                         bm-render bm-playback bm-session
+  tools/                 development tools (gen-demo-samples)
+  bm/                    the command-line player
+  bm-gui/                the graphical player (egui/eframe)
 ```
 
 ## The libraries
 
-| Crate | Responsibility | Originally in `player/src` |
+| Crate | Responsibility | Originally in `bm/src` |
 |---|---|---|
 | `bm-dsp` | Numeric audio primitives: `AudioBuffer` (carries a channel count; interleaved data), resampling, downmix/upmix, normalize, mix-into, semitones→ratio, each with a multi-channel (`_multi`) form alongside its original mono one. Pure, no I/O, real-time safe | `audio` (resample/downmix), `mix` (mix_into/normalize) |
 | `bm-format` | The `.bm1` contract: serde model, note notation, validation rules, supported format versions, default resolution, parse/serialize from/to `&str`. Pure, no file or audio I/O | `model`, `note`, `validate` |
@@ -36,7 +38,7 @@ bit-music/
 
 What stays in each application (not shared): CLI help rendering, ANSI
 colors, keyboard listener, subcommand dispatch and console output (`bm`);
-windows, widgets and drawing (`gui-*`).
+windows, widgets and drawing (`bm-gui`).
 
 ## Dependency layers
 
@@ -50,7 +52,7 @@ Layer 2  bm-timeline (-> bm-format)
          bm-playback (-> bm-dsp, cpal)
 Layer 3  bm-render   (-> bm-format, bm-timeline, bm-dsp)
 Layer 4  bm-session  (-> bm-project, bm-wav, bm-timeline, bm-render, bm-dsp)
-Apps     bm, gui-player, gui-editor
+Apps     bm, bm-gui
 Tools    gen-demo-samples (-> bm-wav)
 ```
 
@@ -59,7 +61,7 @@ Tools    gen-demo-samples (-> bm-wav)
 | Consumer | Libraries |
 |---|---|
 | `bm` (CLI) | `bm-format`, `bm-project`, `bm-session`, `bm-render`, `bm-wav`, `bm-playback` |
-| `gui-player` | `bm-format`, `bm-project`, `bm-session`, `bm-timeline`, `bm-playback` |
+| `bm-gui` | `bm-format`, `bm-project`, `bm-session`, `bm-timeline`, `bm-playback` |
 | `tools/gen-demo-samples` | `bm-wav` |
 
 ## Rules

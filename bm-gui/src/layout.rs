@@ -117,14 +117,17 @@ pub fn splitter(ui: &mut egui::Ui, id: &str, start: egui::Pos2, length: f32, axi
 
 /// Draws everything between the menu bar and the footer: the left column
 /// (tabs over properties) and, at its right, the tracks with the transport
-/// under them.
+/// under them. Returns whether the tempo (bpm/steps per beat) was just
+/// committed on the Metadata tab (see `panels::metadata`) — the caller
+/// uses this to re-derive the timeline/session/transport, which depend
+/// on it.
 pub fn show(
     ui: &mut egui::Ui,
-    l: &Loaded,
+    l: &mut Loaded,
     view: &mut ViewState,
     transport: &Transport,
     scopes: &[Vec<Vec<f32>>],
-) {
+) -> bool {
     let total = ui.available_width();
     let limit = view.divider_limits.tracks_width;
     // The size comes from the stored percentage (kept within its limits even
@@ -132,11 +135,12 @@ pub fn show(
     view.tracks_width_percent = clamp_percent(view.tracks_width_percent, total, limit);
     let left_width = total * (100.0 - view.tracks_width_percent) / 100.0;
 
+    let mut tempo_committed = false;
     let left = egui::Panel::left("left_column")
         .resizable(false)
         .exact_size(left_width)
         .frame(no_margin(ui))
-        .show(ui, |ui| left_column(ui, l, view, transport));
+        .show(ui, |ui| tempo_committed = left_column(ui, l, view, transport));
 
     // The vertical divider: dragging it right makes the left column wider,
     // so C narrower.
@@ -153,20 +157,22 @@ pub fn show(
             arrangement::show(ui, l, view, transport.playhead(), transport.is_playing(), scopes);
         });
     });
+    tempo_committed
 }
 
 /// The left column: A (the tabs) over B (the properties), with the
-/// horizontal divider between them.
-fn left_column(ui: &mut egui::Ui, l: &Loaded, view: &mut ViewState, transport: &Transport) {
+/// horizontal divider between them. Returns what `panels::lists` returns.
+fn left_column(ui: &mut egui::Ui, l: &mut Loaded, view: &mut ViewState, transport: &Transport) -> bool {
     let total = ui.available_height();
     let limit = view.divider_limits.tabs_height;
     view.tabs_height_percent = clamp_percent(view.tabs_height_percent, total, limit);
 
+    let mut tempo_committed = false;
     let tabs = egui::Panel::top("tabs_panel")
         .resizable(false)
         .exact_size(total * view.tabs_height_percent / 100.0)
         .frame(compact(ui))
-        .show(ui, |ui| panels::lists(ui, l, view, transport));
+        .show(ui, |ui| tempo_committed = panels::lists(ui, l, view, transport));
 
     // Dragging it down makes A taller, so B shorter.
     let edge = tabs.response.rect;
@@ -177,6 +183,7 @@ fn left_column(ui: &mut egui::Ui, l: &Loaded, view: &mut ViewState, transport: &
     }
 
     egui::CentralPanel::default().frame(compact(ui)).show(ui, |ui| panels::properties(ui, l, view));
+    tempo_committed
 }
 
 #[cfg(test)]
@@ -237,7 +244,7 @@ mod tests {
 
     #[test]
     fn the_whole_layout_draws_at_several_window_sizes() {
-        let l = demo();
+        let mut l = demo();
         let t = Transport::new(&l);
         let mut view = ViewState::new(&l);
         view.select(crate::view::Selection::Pattern("saxA".into()));
@@ -245,7 +252,9 @@ mod tests {
         for (width, height) in [(75.0, 25.0), (0.0, 0.0), (100.0, 100.0), (60.0, 40.0)] {
             view.tracks_width_percent = width;
             view.tabs_height_percent = height;
-            egui::__run_test_ui(|ui| show(ui, &l, &mut view, &t, &[]));
+            egui::__run_test_ui(|ui| {
+                show(ui, &mut l, &mut view, &t, &[]);
+            });
             let (w, h) = (view.tracks_width_percent, view.tabs_height_percent);
             assert!((50.0..=75.0).contains(&w), "C width {w}");
             assert!((25.0..=50.0).contains(&h) || h == 50.0, "A height {h}");
