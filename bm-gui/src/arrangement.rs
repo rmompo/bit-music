@@ -11,6 +11,7 @@
 use egui_phosphor::regular;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 
+use bm_timeline::Clip;
 use crate::fmt;
 use crate::i18n::{t, tf};
 use crate::grid;
@@ -32,8 +33,9 @@ const CLIP_OPACITY_ENABLED: f32 = 0.5;
 const CLIP_OPACITY_LOOP: f32 = 0.3;
 const CLIP_OPACITY_MUTED: f32 = 0.1;
 
-/// Color of the live oscilloscope behind a track's name (translucent).
-const SCOPE_COLOR: Color32 = Color32::from_rgba_premultiplied(45, 90, 115, 115);
+/// Strength of the live oscilloscope behind a track's name, over its
+/// sample's color (the same as in the sample and pattern rows).
+const SCOPE_OPACITY: f32 = 0.55;
 /// Width of the pinned TRACK column, in points.
 pub const LEFT_WIDTH: f32 = 176.0;
 const RULER_HEIGHT: f32 = 24.0;
@@ -87,6 +89,46 @@ pub fn track_metrics(max_rows: usize, target_mark_height: f32) -> TrackMetrics {
     let row_height = (fixed + rows * target_mark_height).clamp(MIN_ROW_HEIGHT, MAX_ROW_HEIGHT);
     let mark_height = ((row_height - fixed) / rows).clamp(1.0, target_mark_height);
     TrackMetrics { row_height, mark_height }
+}
+
+/// Width of the three view-mode buttons and the gaps between them.
+const MODE_BUTTONS_WIDTH: f32 = 3.0 * MODE_BUTTON_SIZE + 2.0 * MODE_BUTTON_GAP;
+
+/// The compact / standard / full buttons, in a row starting at `left` (their
+/// left edge, vertical center), with `current` pressed. `tooltip` makes each
+/// one's text from the view's name. Returns the mode clicked.
+fn mode_buttons(
+    ui: &mut egui::Ui,
+    left: Pos2,
+    current: Option<TrackViewMode>,
+    tooltip: impl Fn(&str) -> String,
+) -> Option<TrackViewMode> {
+    let mut clicked = None;
+    let mut x = left.x;
+    for mode in TrackViewMode::ALL {
+        let button = Rect::from_min_size(
+            Pos2::new(x, left.y - MODE_BUTTON_SIZE / 2.0),
+            Vec2::splat(MODE_BUTTON_SIZE),
+        );
+        let name = match mode {
+            TrackViewMode::Compact => t("tracks.view_compact"),
+            TrackViewMode::Standard => t("tracks.view_standard"),
+            TrackViewMode::Full => t("tracks.view_full"),
+        };
+        let icon = IconButton::new(mode.icon()).selected(current == Some(mode)).size(MODE_BUTTON_SIZE);
+        if ui.put(button, icon).on_hover_text(tooltip(name)).clicked() {
+            clicked = Some(mode);
+        }
+        x += MODE_BUTTON_SIZE + MODE_BUTTON_GAP;
+    }
+    clicked
+}
+
+/// The clip heard at `step`: the one playing there or, in a gap or past the
+/// end, the last one before it, whose notes may still be ringing. `clips`
+/// are in timeline order.
+fn clip_at(clips: &[Clip], step: f64) -> Option<&Clip> {
+    clips.iter().rev().find(|c| c.start_step as f64 <= step).or_else(|| clips.first())
 }
 
 /// Draws the arrangement. `playhead` is the playback position in seconds
@@ -313,7 +355,10 @@ pub fn show(
                 painter.rect_filled(cell, 0.0, visuals.panel_fill);
                 if let Some(scope) = scopes.get(ti) {
                     // Faint, behind the header. One band per channel.
-                    paint_scope_multi(&painter, cell, scope, SCOPE_COLOR);
+                    let step = playhead.map_or(0.0, |t| t / l.seconds_per_step);
+                    let color = clip_at(&track.clips, step)
+                        .map_or(Color32::GRAY, |c| view.pattern_color(l, &c.pattern_uuid));
+                    paint_scope_multi(&painter, cell, scope, color.gamma_multiply(SCOPE_OPACITY));
                 }
                 painter.line_segment([cell.left_bottom(), cell.right_bottom()], strong_line);
 
@@ -373,25 +418,10 @@ pub fn show(
 
                     // Row 2: the view-mode buttons.
                     let row2_mid_y = cell.min.y + HEADER_ROW_HEIGHT + HEADER_ROW_HEIGHT / 2.0;
-                    let mut bx = cell.min.x + 8.0;
-                    for mode in TrackViewMode::ALL {
-                        let button = Rect::from_min_size(
-                            Pos2::new(bx, row2_mid_y - MODE_BUTTON_SIZE / 2.0),
-                            Vec2::splat(MODE_BUTTON_SIZE),
-                        );
-                        let selected = view.track_view_modes[ti] == mode;
-                        let tooltip = match mode {
-                            TrackViewMode::Compact => t("tracks.view_compact"),
-                            TrackViewMode::Standard => t("tracks.view_standard"),
-                            TrackViewMode::Full => t("tracks.view_full"),
-                        };
-                        let response = ui
-                            .put(button, IconButton::new(mode.icon()).selected(selected).size(MODE_BUTTON_SIZE))
-                            .on_hover_text(tooltip);
-                        if response.clicked() {
-                            view.track_view_modes[ti] = mode;
-                        }
-                        bx += MODE_BUTTON_SIZE + MODE_BUTTON_GAP;
+                    let left = Pos2::new(cell.min.x + 8.0, row2_mid_y);
+                    let current = Some(view.track_view_modes[ti]);
+                    if let Some(mode) = mode_buttons(ui, left, current, |name| name.to_string()) {
+                        view.track_view_modes[ti] = mode;
                     }
                 });
             }
@@ -462,6 +492,16 @@ pub fn show(
                 FontId::proportional(11.0),
                 text_color.gamma_multiply(0.7),
             );
+            // The same buttons as each track's, for all of them at once; one
+            // is pressed only while every track is in that mode.
+            let left = Pos2::new(corner.max.x - 8.0 - MODE_BUTTONS_WIDTH, corner.center().y);
+            let first = view.track_view_modes.first().copied();
+            let shared = first.filter(|m| view.track_view_modes.iter().all(|other| other == m));
+            ui.scope(|ui| {
+                if let Some(mode) = mode_buttons(ui, left, shared, |name| tf("tracks.view_all", &[("view", name)])) {
+                    view.track_view_modes.fill(mode);
+                }
+            });
         });
 
     if follow_to.is_some() {
@@ -477,6 +517,54 @@ mod tests {
     use super::*;
     use crate::loader::{load_blocking, LoadOutcome};
     use std::path::Path;
+
+    #[test]
+    fn the_corner_buttons_set_the_view_of_every_track() {
+        let LoadOutcome::Loaded(l) = load_blocking(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../demos/songs/song1.bm1"),
+        ) else {
+            panic!("demo should load");
+        };
+        let mut view = ViewState::new(&l);
+        view.track_view_modes[1] = TrackViewMode::Compact;
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 500.0));
+        // The third button (full view), at the right end of the corner.
+        let pos = Pos2::new(LEFT_WIDTH - 8.0 - MODE_BUTTON_SIZE / 2.0, RULER_HEIGHT / 2.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        for events in [vec![], vec![egui::Event::PointerMoved(pos)], vec![button(true)], vec![button(false)]] {
+            let raw = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let mut output = ctx.run_ui(raw, |ui| show(ui, &l, &mut view, None, false, &[]));
+            output.textures_delta.clear();
+        }
+        assert!(view.track_view_modes.iter().all(|m| *m == TrackViewMode::Full), "{:?}", view.track_view_modes);
+    }
+
+    #[test]
+    fn the_scope_follows_the_clip_that_is_heard() {
+        let clip = |name: &str, start_step| Clip {
+            pattern_uuid: name.to_string(),
+            column: 0,
+            start_step,
+            len_steps: 4,
+            is_repeat: false,
+        };
+        // A gap between the two, from step 8 to 12.
+        let clips = [clip("first", 4), clip("second", 12)];
+        let at = |step| clip_at(&clips, step).map(|c| c.pattern_uuid.as_str());
+
+        assert_eq!(at(0.0), Some("first"), "before anything: the first one");
+        assert_eq!(at(5.5), Some("first"));
+        assert_eq!(at(10.0), Some("first"), "in the gap it may still ring");
+        assert_eq!(at(12.0), Some("second"));
+        assert_eq!(at(99.0), Some("second"));
+        assert!(clip_at(&[], 0.0).is_none());
+    }
 
     #[test]
     fn brighten_moves_toward_white_and_keeps_alpha() {

@@ -12,6 +12,7 @@ mod layout;
 mod fatal;
 mod fmt;
 mod grid;
+mod honeycomb;
 mod loader;
 mod palette;
 mod panels;

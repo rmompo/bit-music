@@ -3,10 +3,9 @@
 
 use eframe::egui::Color32;
 
-/// The app's own small, fixed set of colors — used both to auto-assign a
-/// sample's color by position ([`sample_color`]) and as the *basic* color
-/// picker's choices (`panels::editable_color_row`): a deliberately small,
-/// curated list rather than a full HSV/hex picker.
+/// The app's own small, fixed set of colors, used to auto-assign a sample's
+/// color by position ([`sample_color`]). The color picker offers a wider
+/// palette of its own (`honeycomb`).
 pub const SAMPLE_COLORS: [Color32; 8] = [
     Color32::from_rgb(86, 156, 214),  // blue
     Color32::from_rgb(220, 140, 70),  // orange
@@ -23,8 +22,8 @@ pub fn sample_color(index: usize) -> Color32 {
     SAMPLE_COLORS[index % SAMPLE_COLORS.len()]
 }
 
-/// Normalized HSV (each `0.0..=1.0`) to an opaque `Color32` — used by the
-/// color picker's manual hue strip (`panels::hue_strip`). Self-contained
+/// Normalized HSV (each `0.0..=1.0`) to an opaque `Color32` — used to build
+/// the color picker's palette (`honeycomb`). Self-contained
 /// (the textbook HSV->RGB conversion) so the UI doesn't need a direct
 /// `ecolor` dependency just for this one spot.
 pub fn hsv_to_rgb(h: f32, s: f32, v: f32) -> Color32 {

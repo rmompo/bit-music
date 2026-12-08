@@ -280,10 +280,11 @@ mod tests {
         let LoadOutcome::Loaded(mut l) = load_blocking(&path) else {
             panic!("demo should load");
         };
-        // The demo has no `color` on any sample on disk — set one on the
-        // first sample in memory, as `panels::sample_properties` would
-        // after a color-picker edit, before building the view from it.
+        // Set a color on the first sample in memory, as
+        // `panels::sample_properties` would after a color-picker edit, and
+        // clear the second's: the demo file may store colors of its own.
         l.project.composition.samples[0].color = Some("#112233".to_string());
+        l.project.composition.samples[1].color = None;
         let view = ViewState::new(&l);
 
         let colored_uuid = l.project.composition.samples[0].uuid.clone();

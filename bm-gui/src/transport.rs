@@ -8,7 +8,7 @@
 use bm_playback::Engine;
 use bm_render::render_pattern_multi;
 use bm_dsp::AudioBuffer;
-use eframe::egui::{self, RichText};
+use eframe::egui::{self, Color32, RichText};
 use egui_phosphor::regular;
 
 use crate::fmt;
@@ -267,6 +267,7 @@ impl Transport {
 /// The transport ribbon: play/pause toggle, stop, loop, `elapsed / total`, and
 /// a position slider over the whole song.
 pub fn show(ui: &mut egui::Ui, transport: &Transport, view: &mut ViewState) {
+    let colors = ButtonColors::for_theme(ui.visuals().dark_mode);
     ui.horizontal(|ui| {
         let playing = transport.is_playing();
         let available = transport.available();
@@ -278,19 +279,19 @@ pub fn show(ui: &mut egui::Ui, transport: &Transport, view: &mut ViewState) {
 
         // One toggle: shows what a click will do. It goes back to "play"
         // by itself when playback stops or reaches the end.
-        let (icon, tip) = if playing {
-            (regular::PAUSE, t("transport.pause"))
+        let (icon, color, tip) = if playing {
+            (regular::PAUSE, colors.pause, t("transport.pause"))
         } else {
-            (regular::PLAY, t("transport.play"))
+            (regular::PLAY, colors.play, t("transport.play"))
         };
         let toggle = ui
-            .add_enabled(available, IconButton::new(icon))
+            .add_enabled(available, IconButton::new(icon).color(color))
             .on_hover_text(tip);
         if toggle.clicked() {
             transport.toggle_play();
         }
         let stop = ui
-            .add_enabled(available, IconButton::new(regular::STOP))
+            .add_enabled(available, IconButton::new(regular::STOP).color(colors.stop))
             .on_hover_text(t("transport.stop"));
         if stop.clicked() {
             transport.stop();
@@ -324,6 +325,33 @@ pub fn show(ui: &mut egui::Ui, transport: &Transport, view: &mut ViewState) {
             transport.seek(value);
         }
     });
+}
+
+/// Icon colors of the playback buttons: green play (also the one of each
+/// sample and pattern row), yellow pause, red stop.
+pub struct ButtonColors {
+    pub play: Color32,
+    pause: Color32,
+    stop: Color32,
+}
+
+impl ButtonColors {
+    /// Darker on the light theme, where a bright yellow would hardly show.
+    pub fn for_theme(dark: bool) -> Self {
+        if dark {
+            Self {
+                play: Color32::from_rgb(90, 200, 110),
+                pause: Color32::from_rgb(240, 200, 60),
+                stop: Color32::from_rgb(235, 85, 85),
+            }
+        } else {
+            Self {
+                play: Color32::from_rgb(30, 140, 60),
+                pause: Color32::from_rgb(180, 130, 0),
+                stop: Color32::from_rgb(200, 45, 45),
+            }
+        }
+    }
 }
 
 /// `00:03.2 / 00:08.6`.

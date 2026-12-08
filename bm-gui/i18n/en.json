@@ -39,6 +39,7 @@
   "tracks.view_compact": "Compact view",
   "tracks.view_standard": "Standard view",
   "tracks.view_full": "Full view",
+  "tracks.view_all": "{view} (all tracks)",
   "clip.loop": "{pattern} (loop)",
   "clip.hover": "{pattern} · {steps} steps{repeat}",
   "clip.repeated": " · repeated by looping",

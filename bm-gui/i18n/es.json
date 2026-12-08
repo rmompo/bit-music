@@ -39,6 +39,7 @@
   "tracks.view_compact": "Vista compacta",
   "tracks.view_standard": "Vista estándar",
   "tracks.view_full": "Vista completa",
+  "tracks.view_all": "{view} (todas las pistas)",
   "clip.loop": "{pattern} (bucle)",
   "clip.hover": "{pattern} · {steps} pasos{repeat}",
   "clip.repeated": " · repetido por el bucle",

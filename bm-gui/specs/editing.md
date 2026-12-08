@@ -261,13 +261,18 @@ through, rather than letting a bad Save discover it later.
 
 A **Color** row right below **Sample** (Samples > Properties): a swatch
 that opens a small popup on **double-click** (the same gesture as the `id`
-rows; a single click must not open anything). The picker is deliberately
-**basic**: one row of `palette::SAMPLE_COLORS` (the app's own small, fixed
-set, also used to auto-assign a sample's default color) and, under it, a
-single **hue strip** (click or drag; fixed saturation and brightness). No
-alpha, no RGB/hex input, not egui's full HSV picker. Picking applies the
-color and closes the popup; Escape or a click outside closes it without
-picking.
+rows; a single click must not open anything). The picker is the classic
+**honeycomb** of a standard, fixed palette (`honeycomb::picker`):
+
+- a large hexagon of 127 hexagonal cells, **white in the middle**, one hue
+  per direction, stronger towards the edge (the two outer rings also darken);
+- under it, a row of 13 **grays**, white to black.
+
+One click on a cell applies the color and closes the popup; Escape or a
+click outside closes it without picking. The sample's current color is
+outlined when it belongs to the palette; any other color (like the default
+ones, from `palette::SAMPLE_COLORS`) is kept, with no cell marked. No alpha
+and no RGB/hex input.
 
 Persisted in the `.bm1` as `Sample.color: Option<String>` (`"#RRGGBB"`,
 validated by `bm_format::validate`'s `InvalidColor`) — an **additive**
@@ -278,9 +283,9 @@ optional, so every `1.0`/`1.1` file written before this still reads fine).
   string. A sample with no stored `color` keeps the previous behavior:
   `ViewState::new` assigns one from `palette::sample_color`, by the
   sample's position among `samples[]`.
-- `panels::basic_color_picker` (the swatches) and `panels::hue_strip` are
-  split out of `panels::editable_color_row` (the swatch and popup shell)
-  so each is testable on its own. The popup's open state is egui's own
+- The palette, its geometry and its hit testing live in `honeycomb.rs`,
+  apart from `panels::editable_color_row` (the swatch and popup shell), so
+  each is testable on its own. The popup's open state is egui's own
   (`egui::Popup`), not part of `ViewState`.
 - Picking a color writes `sample.color` (as hex) and
   `view.sample_colors` (the cache every other view — list rows, the

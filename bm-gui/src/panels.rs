@@ -1,15 +1,16 @@
 //! The top row of the window: B (tabs Metadata / Samples / Patterns) and C
 //! (properties of whatever is selected in B or in the arrangement).
 
-use eframe::egui::{self, Color32, RichText, Sense, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, Color32, RichText, Sense, StrokeKind, Vec2};
 use egui_phosphor::regular;
 
 use crate::fmt;
 use crate::i18n::{t, tf};
 use crate::grid;
+use crate::honeycomb;
 use crate::loader::Loaded;
 use crate::palette;
-use crate::transport::Transport;
+use crate::transport::{ButtonColors, Transport};
 use crate::widgets::{icon_label, icon_weak_label, paint_scope_multi, scope_points, IconButton, ICON_BUTTON_SIZE};
 use crate::view::{LabelEdit, LabelTarget, ListTab, MetadataEdit, MetadataField, ViewState};
 
@@ -175,91 +176,17 @@ fn editable_id_row(
     committed
 }
 
-/// Side of one swatch in the basic palette, and of the locked chip shown
-/// in the row itself — big enough to pick out comfortably with a mouse,
-/// without turning the row into something taller than the others.
+/// Side of the color swatch in the row itself — big enough to pick out
+/// comfortably with a mouse, without turning the row into something taller
+/// than the others.
 const COLOR_SWATCH_SIZE: f32 = 18.0;
 
-/// Size of the manual hue strip (the picker's only "free choice" control).
-const HUE_STRIP_SIZE: Vec2 = Vec2::new(8.0 * (COLOR_SWATCH_SIZE + 4.0) - 4.0, 20.0);
-/// How many solid-color slices the hue strip is drawn as — a cheap
-/// approximation of a smooth gradient, plenty for picking "roughly this
-/// hue" rather than an exact value.
-const HUE_STRIP_STEPS: usize = 48;
-/// Saturation/value the hue strip picks at, fixed: this is "which hue",
-/// not a full HSV picker — there is deliberately no brightness control.
-const HUE_STRIP_SATURATION: f32 = 0.65;
-const HUE_STRIP_VALUE: f32 = 0.9;
-
-/// The basic picker's palette: one row of `palette::SAMPLE_COLORS`
-/// swatches — the app's own small, fixed set, not egui's full HSV/hex
-/// picker. Clicking one returns it. Split out on its own so it's
-/// independently testable: whatever `Ui` it's given, the first swatch is
-/// always the first thing drawn in it.
-fn basic_color_picker(ui: &mut egui::Ui, color: Color32) -> Option<Color32> {
-    let mut picked = None;
-    ui.horizontal(|ui| {
-        for basic in palette::SAMPLE_COLORS {
-            let (rect, response) = ui.allocate_exact_size(Vec2::splat(COLOR_SWATCH_SIZE), Sense::click());
-            ui.painter().rect_filled(rect, 3.0, basic);
-            if basic == color {
-                ui.painter().rect_stroke(rect, 3.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
-            }
-            if response.clicked() {
-                picked = Some(basic);
-            }
-        }
-    });
-    picked
-}
-
-/// The picker's manual area: a single hue strip (click or drag to pick
-/// any hue, at a fixed saturation/value) — the "something beyond the
-/// fixed palette" without a full HSV square, RGB/hex input or alpha.
-/// Also independently testable: the strip is the first (and only) thing
-/// drawn in whatever `Ui` it's given.
-fn hue_strip(ui: &mut egui::Ui) -> Option<Color32> {
-    let (rect, response) = ui.allocate_exact_size(HUE_STRIP_SIZE, Sense::click_and_drag());
-    let step_w = rect.width() / HUE_STRIP_STEPS as f32;
-    for i in 0..HUE_STRIP_STEPS {
-        let h = i as f32 / HUE_STRIP_STEPS as f32;
-        let x0 = rect.left() + i as f32 * step_w;
-        let slice = egui::Rect::from_min_max(
-            egui::pos2(x0, rect.top()),
-            egui::pos2(x0 + step_w, rect.bottom()),
-        );
-        ui.painter().rect_filled(slice, 0.0, palette::hsv_to_rgb(h, HUE_STRIP_SATURATION, HUE_STRIP_VALUE));
-    }
-    ui.painter().rect_stroke(rect, 2.0, ui.visuals().widgets.noninteractive.bg_stroke, StrokeKind::Inside);
-
-    if !response.clicked() && !response.dragged() {
-        return None;
-    }
-    response.interact_pointer_pos().map(|pos| {
-        let t = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
-        palette::hsv_to_rgb(t, HUE_STRIP_SATURATION, HUE_STRIP_VALUE)
-    })
-}
-
-/// The picker popup's content: the basic palette, then a separator, then
-/// the manual hue strip. Deliberately nothing else — no alpha, no
-/// RGB/hex input, no separate brightness slider.
-fn color_picker_popup(ui: &mut egui::Ui, color: Color32) -> Option<Color32> {
-    let mut picked = basic_color_picker(ui, color);
-    ui.separator();
-    if let Some(c) = hue_strip(ui) {
-        picked = Some(c);
-    }
-    picked
-}
-
-/// A color row: a swatch that opens [`color_picker_popup`] in a small
+/// A color row: a swatch that opens [`honeycomb::picker`] in a small
 /// popup on double-click — the same mechanism egui's own
 /// `color_edit_button_srgba` uses (anchored under the swatch, closes on
 /// Escape or a click outside it), just triggered by a double-click
-/// instead of a single one, and with a deliberately smaller picker.
-/// Picking a color (palette swatch or hue strip) applies it and closes
-/// the popup immediately. Returns the newly picked color, on the frame
+/// instead of a single one, and with a fixed palette instead.
+/// Picking a color applies it and closes the popup immediately. Returns the newly picked color, on the frame
 /// it was picked.
 fn editable_color_row(ui: &mut egui::Ui, icon: &str, key: &str, color: Color32) -> Option<Color32> {
     icon_weak_label(ui, icon, key);
@@ -271,7 +198,7 @@ fn editable_color_row(ui: &mut egui::Ui, icon: &str, key: &str, color: Color32) 
     let picked = egui::Popup::from_response(&response)
         .open_memory(response.double_clicked().then_some(egui::SetOpenCommand::Toggle))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| color_picker_popup(ui, color))
+        .show(|ui| honeycomb::picker(ui, color))
         .and_then(|r| r.inner);
     if picked.is_some() {
         // A pick inside the popup isn't "elsewhere", so it wouldn't
@@ -473,8 +400,9 @@ fn list_row(
             .max_rect(rect.shrink2(Vec2::new(4.0, 2.0)))
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
+    let green = ButtonColors::for_theme(content.visuals().dark_mode).play;
     let play = content
-        .add_enabled(play_enabled, IconButton::new(regular::PLAY))
+        .add_enabled(play_enabled, IconButton::new(regular::PLAY).color(green))
         .on_hover_text(play_tip);
     chip(&mut content, color);
     content.add(egui::Label::new(name).selectable(false));
@@ -1205,43 +1133,6 @@ mod tests {
         let kick_a_pattern = l.project.composition.patterns.iter().find(|p| p.uuid == kick_a).unwrap();
         assert_eq!(kick_a_pattern.id, "kickA");
         assert!(!view.dirty);
-    }
-
-    /// Same multi-frame "layout, then click" shape as `click_row_at`:
-    /// `basic_color_picker` draws its first swatch as the very first
-    /// thing in whatever `Ui` it gets, so a click near the content
-    /// origin reliably lands on it.
-    fn click_first_basic_swatch() -> Option<Color32> {
-        let ctx = egui::Context::default();
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(400.0, 300.0));
-        let pos = egui::pos2(9.0, 9.0);
-        let mut picked = None;
-        let frame = |events: Vec<egui::Event>, picked: &mut Option<Color32>| {
-            let raw = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
-            let mut output = ctx.run_ui(raw, |ui| {
-                if let Some(c) = basic_color_picker(ui, Color32::GRAY) {
-                    *picked = Some(c);
-                }
-            });
-            output.textures_delta.clear();
-        };
-        let button = |pressed| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        };
-        frame(vec![], &mut picked);
-        frame(vec![egui::Event::PointerMoved(pos)], &mut picked);
-        frame(vec![button(true)], &mut picked);
-        frame(vec![button(false)], &mut picked);
-        picked
-    }
-
-    #[test]
-    fn clicking_a_basic_swatch_picks_it() {
-        let picked = click_first_basic_swatch();
-        assert_eq!(picked, Some(palette::SAMPLE_COLORS[0]));
     }
 
     /// Runs `editable_color_row` across the given click frames, in a
