@@ -26,21 +26,23 @@
       "file": "../samples/kick.wav",
       "rootNote": "C",
       "rootOctave": 4,
-      "color": "#50BEBE"
+      "color": "#FF3333"
     },
     {
       "id": "snare",
       "uuid": "aabd7c75-617c-4004-a362-8f85b239f5d1",
       "file": "../samples/snare.wav",
       "rootNote": "C",
-      "rootOctave": 4
+      "rootOctave": 4,
+      "color": "#FF9933"
     },
     {
       "id": "hihat",
       "uuid": "3d17e00f-697e-45d7-b8fe-015202227fc6",
       "file": "../samples/hihat.wav",
       "rootNote": "C",
-      "rootOctave": 4
+      "rootOctave": 4,
+      "color": "#66FF66"
     },
     {
       "id": "epiano",
@@ -48,14 +50,15 @@
       "file": "../samples/epiano.wav",
       "rootNote": "C",
       "rootOctave": 3,
-      "color": "#C864A0"
+      "color": "#33D0FF"
     },
     {
       "id": "sax",
       "uuid": "9b5cae01-e421-4929-a61a-12aed78e84f1",
       "file": "../samples/sax.wav",
       "rootNote": "C",
-      "rootOctave": 3
+      "rootOctave": 3,
+      "color": "#FF99FF"
     }
   ],
   "patterns": [
