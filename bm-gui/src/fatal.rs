@@ -17,6 +17,8 @@ pub fn startup_error_text(error: &str) -> String {
 /// Prints `message` to stderr and shows it in a native error dialog.
 pub fn report(message: &str) {
     eprintln!("{message}");
+    // The splash is always on top: it would hide the dialog.
+    crate::splash::close();
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
         .set_title(TITLE)

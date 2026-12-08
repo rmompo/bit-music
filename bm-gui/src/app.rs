@@ -13,6 +13,8 @@ use crate::chrome::{self, StatusLine, StatusSliders};
 use crate::layout;
 use crate::loader::{self, file_name, LoadOutcome, Loaded};
 use crate::screenshot::{self, ScreenshotJob};
+use crate::splash;
+use crate::startup_log;
 use crate::transport::Transport;
 use crate::view::{self, ViewState};
 use crate::widgets;
@@ -57,6 +59,17 @@ enum PendingAction {
     Quit,
 }
 
+/// Frames after which the window is revealed even if it never got ready.
+const MAX_STARTUP_FRAMES: u64 = 40;
+
+/// What is left to do before the window is shown.
+struct Startup {
+    /// Whether it has to be maximized.
+    maximize: bool,
+    /// The first frame in which it had its final shape.
+    ready_at: Option<u64>,
+}
+
 pub struct PlayerApp {
     state: State,
     last_title: String,
@@ -78,6 +91,8 @@ pub struct PlayerApp {
     config_path: Option<PathBuf>,
     /// The configuration changed (window state) and is waiting to be saved.
     config_dirty_since: Option<std::time::Instant>,
+    /// `Some` until the window is on screen, see `advance_startup`.
+    startup: Option<Startup>,
     /// Developer aid, only set through `BM_GUI_SCREENSHOT`.
     screenshot: Option<ScreenshotJob>,
 }
@@ -117,6 +132,7 @@ impl PlayerApp {
             config,
             config_path,
             config_dirty_since: None,
+            startup: None,
             screenshot: ScreenshotJob::from_env(),
         };
         if app.dialog == Some(Dialog::Settings) {
@@ -126,6 +142,43 @@ impl PlayerApp {
             app.open(ctx, path);
         }
         app
+    }
+
+    /// Called before the first frame: waits for the file given at startup, if
+    /// any, so the window appears with everything in place (the splash covers
+    /// the wait).
+    pub fn finish_startup(&mut self, maximize: bool) {
+        while matches!(self.state, State::Loading { .. }) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            self.poll_loading();
+        }
+        self.startup = Some(Startup { maximize, ready_at: None });
+    }
+
+    /// The window stays out of sight until it has its final shape: it is
+    /// maximized after its first frame, drawn at that size, and only then
+    /// revealed, as the splash goes away.
+    fn advance_startup(&mut self, ctx: &egui::Context) {
+        let Some(startup) = &mut self.startup else { return };
+        let frame = ctx.cumulative_frame_nr();
+        let maximized = ctx.input(|i| i.viewport().maximized);
+        startup_log::note(format_args!("frame {frame}, maximized: {maximized:?}"));
+        if frame == 1 && startup.maximize {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+        }
+        if frame >= 1 && (!startup.maximize || maximized == Some(true)) {
+            startup.ready_at.get_or_insert(frame);
+        }
+        // Two more frames, so it is painted at its final size. The limit is
+        // in case the maximized state is never reported.
+        let painted = startup.ready_at.is_some_and(|ready| frame >= ready + 2);
+        if painted || frame >= MAX_STARTUP_FRAMES {
+            splash::close();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            self.startup = None;
+            startup_log::note("startup finished");
+        }
+        ctx.request_repaint();
     }
 
     /// Starts loading `path` in the background, replacing whatever is open.
@@ -161,7 +214,9 @@ impl PlayerApp {
                     view.select(screenshot::by_uuid(selection, &loaded.project.composition));
                     view.tab = tab;
                 }
+                startup_log::note("composition read; preparing the audio");
                 let transport = Transport::new(&loaded);
+                startup_log::note("audio ready");
                 if let Some(issue) = transport.error() {
                     self.errors.push(tf("transport.no_audio", &[("reason", &issue.text())]));
                 }
@@ -392,9 +447,10 @@ impl PlayerApp {
             let v = i.viewport();
             (v.maximized, v.minimized, v.outer_rect, v.inner_rect)
         });
-        // Nothing to learn while minimized (positions are meaningless then)
-        // or before the system has reported the window.
-        if minimized == Some(true) {
+        // Nothing to learn while minimized (positions are meaningless then),
+        // before the system has reported the window, or while starting, when
+        // it is not maximized yet.
+        if minimized == Some(true) || self.startup.is_some() {
             return;
         }
         if let Some(maximized) = maximized {
@@ -606,6 +662,7 @@ impl eframe::App for PlayerApp {
         // Applied every frame (cheap, and idempotent when unchanged) so a
         // change in Tools > Settings takes effect immediately, no restart.
         ctx.set_theme(self.config.theme());
+        self.advance_startup(&ctx);
 
         if screenshot::icon_mode() {
             // Developer aid: just the icon glyph, white on black, filling the window.
@@ -1121,6 +1178,43 @@ mod tests {
         assert!(frame(false), "no text field has the focus");
         frame(true);
         assert!(!frame(true), "the space is being typed");
+    }
+
+    #[test]
+    fn the_window_is_maximized_hidden_and_revealed_once_painted_at_that_size() {
+        use egui::ViewportCommand::{Focus, Maximized};
+
+        let ctx = egui::Context::default();
+        let mut app = PlayerApp::new(&ctx, None, None);
+        app.finish_startup(true);
+        // Returns the commands sent and whether the startup is still going on.
+        let mut frame = |maximized: bool| {
+            let mut raw = egui::RawInput::default();
+            raw.viewports.entry(egui::ViewportId::ROOT).or_default().maximized = Some(maximized);
+            let mut output = ctx.run_ui(raw, |ui| app.advance_startup(ui.ctx()));
+            output.textures_delta.clear();
+            let commands = output.viewport_output[&egui::ViewportId::ROOT].commands.clone();
+            (commands, app.startup.is_some())
+        };
+
+        let (first, starting) = frame(false);
+        assert!(!first.contains(&Maximized(true)) && starting);
+        let (second, starting) = frame(false);
+        assert!(second.contains(&Maximized(true)) && starting);
+        // The system takes a while to report it: nothing is revealed yet.
+        assert!(frame(false).1);
+        assert!(frame(true).1);
+        assert!(frame(true).1);
+        let (revealed, starting) = frame(true);
+        assert!(revealed.contains(&Focus) && !starting);
+    }
+
+    #[test]
+    fn startup_waits_for_the_file_it_was_given() {
+        let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../demos/songs/song1.bm1");
+        let mut app = PlayerApp::new(&egui::Context::default(), Some(demo), None);
+        app.finish_startup(false);
+        assert!(matches!(app.state, State::Ready(_)));
     }
 
     #[test]

@@ -30,6 +30,17 @@ clap = { version = "4", features = ["derive"] }
 crossterm = "0.28"
 eframe = "0.36"
 egui-phosphor = "0.14"
+# The window handle of bm-gui, for the same splash.
+raw-window-handle = "0.6"
+# The native startup splash of bm-gui (Windows only); the version winit and cpal already bring.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
 # Local time of day for the error log (no default features: only the system clock).
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 rfd = "0.17"

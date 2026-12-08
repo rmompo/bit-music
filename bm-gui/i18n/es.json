@@ -19,6 +19,7 @@
   "status.volume": "Volumen general: {percent}%",
   "status.no_file": "Ningún archivo abierto",
   "status.loading": "Cargando {file}…",
+  "splash.loading": "Cargando…",
   "status.could_not_open": "No se pudo abrir {file}: {message}",
   "status.integrity_ok": "integridad OK",
   "status.samples": "{ok}/{total} samples",

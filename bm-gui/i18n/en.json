@@ -19,6 +19,7 @@
   "status.volume": "Master volume: {percent}%",
   "status.no_file": "No file open",
   "status.loading": "Loading {file}…",
+  "splash.loading": "Loading…",
   "status.could_not_open": "Could not open {file}: {message}",
   "status.integrity_ok": "integrity OK",
   "status.samples": "{ok}/{total} samples",
